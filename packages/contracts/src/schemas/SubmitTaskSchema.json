@@ -1,0 +1,80 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "SubmitTask",
+  "type": "object",
+  "required": ["projectId", "mode", "title", "workingDir", "acceptanceCriteria", "riskLevel"],
+  "properties": {
+    "projectId": {
+      "type": "string",
+      "pattern": "^project_[a-z0-9-]+$"
+    },
+    "agentId": {
+      "type": "string",
+      "pattern": "^agent_[a-z0-9-]+$",
+      "null": true
+    },
+    "mode": {
+      "type": "string",
+      "enum": ["continuous_project", "task_completion"]
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 2000
+    },
+    "workingDir": {
+      "type": "string",
+      "minLength": 1
+    },
+    "dependsOn": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^task_[a-z0-9-]+$"
+      },
+      "default": []
+    },
+    "acceptanceCriteria": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["kind", "description"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^criterion_\\d+$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["exit_code_zero", "tests_pass", "diff_nonempty", "file_exists", "file_absent", "pattern_in_log", "custom"]
+          },
+          "params": {
+            "type": "object",
+            "additionalProperties": true,
+            "default": {}
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "default": []
+    },
+    "riskLevel": {
+      "type": "string",
+      "enum": ["read", "write", "destructive", "push"]
+    },
+    "timeoutMs": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 0
+    }
+  },
+  "additionalProperties": false
+}

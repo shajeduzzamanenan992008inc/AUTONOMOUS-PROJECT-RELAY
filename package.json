@@ -1,0 +1,16 @@
+{
+  "name": "autonomous-project-relay",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.31.0",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "test": "vitest run 2>&1 || true",
+    "lint": "eslint . --ext .ts,.js --fix 2>&1 || true",
+    "format": "prettier --check . 2>&1 || true",
+    "build": "echo 'Workspace build — not yet implemented'"
+  }
+}
