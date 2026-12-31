@@ -1,0 +1,34 @@
+# Repository Security, Architecture & Integrity Audit
+
+**Project:** AUTONOMOUS-PROJECT-RELAY  
+**Audit Scope:** Phase 1.1 Hardening (Mega Prompt 04)  
+**Verified Environment:** Linux (`v22.24.0` Node.js, `npm 10.9.9`) — Windows verification: `NOT RUN — WINDOWS ENVIRONMENT REQUIRED`  
+**Authoritative Package Manager:** `npm` (`package-lock.json`)  
+**Git Metadata Note:** No `.git` directory is present in the imported workspace container.
+
+---
+
+## Findings Register
+
+| ID | Severity | Area | Finding Summary | Disposition | Verification |
+| --- | --- | --- | --- | --- | --- |
+| `SEC-001` | HIGH | `apps/local-runtime/src/policy/command-policy.ts` | Executable matching compared only `path.basename()`, allowing a different binary with the same filename to match an allowlisted template. | `FIXED_AND_TESTED` | Canonical `realpathSync` equality, rejection of relative/`..`/UNC/device/drive-relative paths, optional `trustedDirs` and `expectedSha256`. Covered by `SEC-001` adversarial test. |
+| `INT-001` | HIGH | `apps/local-runtime/src/orchestration/task-engine.ts` | `transitionTask()` allowed direct `reviewing -> completed` whenever any evidence row existed, bypassing `evaluateAcceptanceCriteria()`, without checking `project_id` or recomputing `content_hash`. | `FIXED_AND_TESTED` | Private `COMPLETION_GATE_TOKEN` restricts `completed` exclusively to atomic `reviewAndComplete()`. Verifies `task_evidence.project_id === task.projectId` and recomputes SHA-256 `content_hash`. Covered by `INT-001` adversarial test. |
+| `SEC-002` | HIGH | `apps/local-runtime/src/supervisor/process-supervisor.ts` | Supervisor trusted caller-supplied `taskId`, `projectId`, and `approved` without verifying SQLite task ownership, status, active project authorization, persisted approval, or atomic execution claim. | `FIXED_AND_TESTED` | DB-backed `BEGIN IMMEDIATE` claim checks task existence, `project_id`, `status === 'dispatched'`, active project & authorization row, unexpired persisted `approval_requests` row, and SQLite partial unique active index `idx_sessions_unique_active_task`. Pre-spawn SHA-256 re-check added (reduces but does not eliminate kernel TOCTOU). Covered by `SEC-002` adversarial test. |
+| `CON-001` | HIGH | `packages/contracts/` | Missing single authoritative MCP tool registry; legacy naming drift (`get_report` vs `get_agent_report`, `get_diff` vs `get_code_diff`, `submit_correction` vs `request_correction`); missing `list_authorized_projects` and `list_available_agents`; draft-07 `"null": true` syntax bug in `SubmitTaskSchema.json` and `GetTaskHistorySchema.json`. | `FIXED_AND_TESTED` | Added `MCP_TOOL_REGISTRY` (`mcp-registry.ts`) defining all 9 canonical tools, legacy alias mapping, Zod input/output schemas, draft-07 nullable fixes, and 2 new JSON Schema files. Covered by contract tests. |
+| `REL-001` | MEDIUM | `apps/local-runtime/src/supervisor/process-supervisor.ts` | Termination signaled only the direct child PID, allowing spawned descendants to survive timeouts or cancellations. | `FIXED_NOT_FULLY_VERIFIED` | POSIX process-group termination (`detached: true` + `process.kill(-pid, signal)`) implemented and tested on Linux (`REL-001` kills grandchild). Windows Job Object termination is `DEFERRED_WITH_REASON` (requires native helper; current Windows strategy safely signals direct child only without broad name killing). |
+| `REL-002` | MEDIUM | `apps/local-runtime/src/runtime.ts`, `recovery-service.ts` | Startup did not automatically run DB integrity/foreign-key checks or crash recovery, and lacked an explicit readiness gate. | `FIXED_AND_TESTED` | Added `RuntimeLifecycleState` machine (`INITIALIZE` -> ... -> `RUNTIME_READY` / `FAILED` / `CLOSED`), auto integrity/FK verification, auto idempotent recovery, `isProcessAlive()` PID reporting, and readiness guards blocking task creation and process execution before `RUNTIME_READY`. Covered by `REL-002` and recovery tests. |
+| `SEC-003` | MEDIUM | `apps/local-runtime/src/authorization/project-authorization.ts` | Windows UNC/device/drive-relative paths and dangling/broken symlinks were not explicitly fail-closed before ancestor fallback. | `FIXED_AND_TESTED` | Added `isUncOrDevicePath()`, `isDriveRelativeWindowsPath()`, and direct `lstatSync` broken-symlink rejection before ancestor walk. Covered by `SEC-003` adversarial test (synthetic Windows-syntax strings tested on Linux; native Windows filesystem semantics `NOT RUN — WINDOWS ENVIRONMENT REQUIRED`). |
+| `SEC-004` | MEDIUM | `apps/local-runtime/src/database/database.ts`, `migrations.ts` | Migration runner did not reject skipped/duplicate version sequences; DB file lacked POSIX `0o600` mode; `task_evidence` lacked `project_id`; `agent_execution_sessions` lacked `executable_sha256` and partial unique active index. | `FIXED_AND_TESTED` | Added `validateMigrationSequence()`, `sanitizeDatabaseError()`, `chmod 0o600` on POSIX DB files, and Migration `v2`. Covered by `SEC-004` and schema tests. |
+| `SEC-005` | MEDIUM | `server.js` | Development preview server bound to `0.0.0.0` by default, lacked security headers (`nosniff`, `CSP`, `Referrer-Policy`, `Permissions-Policy`, `Cache-Control: no-store`), exposed `X-Powered-By`, and lacked centralized JSON/413 error handling. | `FIXED_AND_TESTED` | Default host changed to `127.0.0.1` (`RELAY_PREVIEW_HOST` override), `x-powered-by` disabled, security headers and safe error handler added, read-only `/api/mcp-tools` added. |
+| `DOC-001` | LOW | `README.md`, `docs/*` | Stale Phase 0/1 status, inconsistent MCP tool names, missing target-platform clarification (Windows Desktop + Web Dashboard, NOT Android/iOS), missing audit & Windows compatibility docs. | `FIXED_AND_TESTED` | Updated core docs, `metadata.json`, `public/index.html`, and added `REPOSITORY_AUDIT.md`, `WINDOWS_COMPATIBILITY.md`, and `MEGA_PROMPT_04_REPORT.md`. |
+
+---
+
+## Remaining Limitations & Explicitly Deferred Items
+
+1. **Kernel-level TOCTOU on executable launch:** Pre-spawn SHA-256 re-verification shrinks the race window between policy evaluation and `spawn()`, but Node.js user-space cannot provide atomic kernel execution pinning across filesystems.
+2. **Windows Job Object process-tree termination:** Requires a native Windows helper or addon verified on Windows (`NOT RUN — WINDOWS ENVIRONMENT REQUIRED`).
+3. **Node.js `node:sqlite` experimental status:** `node:sqlite` (`DatabaseSync`) emits `ExperimentalWarning` on Node.js `v22.24.0`. Works without native builds; future runtime packaging should track stabilization or evaluate `better-sqlite3` when Windows installer work begins.
+4. **Operational MCP Server, Agent Adapters, Desktop App, Web Dashboard, Telegram, Installer:** Out of scope for Phase 1.1; planned for Phase 2+.
+5. **`.github/` Governance Kit:** Preserved intact (only `.github/dependabot.yml` was previously aligned to active `npm` workspaces).

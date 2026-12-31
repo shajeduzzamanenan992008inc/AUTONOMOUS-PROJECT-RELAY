@@ -172,22 +172,21 @@ type RelayEvent =
   | { type: 'workflow.state_changed'; workflowId: WorkflowId; to: string; at: string };
 ```
 
-## 3. MCP Server ↔ Client (tool contracts)
+## 3. MCP Server ↔ Client (canonical 9-tool contracts)
 
-The MCP server exposes the following tools. Inputs are JSON-Schema-validated; the server returns
-`{ content: [{ type: 'text', text: JSON.stringify(payload) }] }` with an `isError` flag on failure.
+The authoritative definition of all 9 canonical MCP tools lives in `packages/contracts/src/mcp-registry.ts` (`MCP_TOOL_REGISTRY`) with Draft-07 JSON Schemas in `packages/contracts/src/schemas/`. The operational MCP server is not yet implemented.
 
-| Tool | Input (key fields) | Output |
-|---|---|---|
-| `ping` | `{}` | `{ ok: true, serverVersion }` |
-| `capabilities` | `{}` | `{ agents: AgentInfo[], serverVersion }` |
-| `submit_task` | `projectId, agentId?, mode, title, description, workingDir, dependsOn[], acceptanceCriteria[], riskLevel, timeoutMs?` | `{ task: Task }` |
-| `submit_correction` | `baseTaskId, title, description, acceptanceCriteria[]` | `{ task: Task }` (auto `dependsOn: [baseTaskId]`, mode `task_completion`) |
-| `get_task_status` | `taskId` | `{ task: Task }` |
-| `get_report` | `taskId` | `{ report: ExecutionReport }` |
-| `get_diff` | `taskId` | `{ diff?: EvidenceBundle['diff'] }` |
-| `get_test_results` | `taskId` | `{ testResults?: TestResults }` |
-| `get_history` | `projectId?, limit?, cursor?` | `{ tasks: Task[]; nextCursor?: string }` |
+| Canonical Tool | JSON Schema File | Legacy Alias | Input (key fields) |
+|---|---|---|---|
+| `submit_task` | `SubmitTaskSchema.json` | — | `projectId, agentId?, mode, title, description?, workingDir, dependsOn[], acceptanceCriteria[], riskLevel, timeoutMs?` |
+| `get_task_status` | `GetTaskStatusSchema.json` | — | `taskId` |
+| `get_agent_report` | `GetReportSchema.json` | `get_report` | `taskId` |
+| `get_code_diff` | `GetDiffSchema.json` | `get_diff` | `taskId` |
+| `get_test_results` | `GetTestResultsSchema.json` | — | `taskId` |
+| `request_correction` | `RequestCorrectionSchema.json` | `submit_correction` | `baseTaskId, title, description, acceptanceCriteria[]` |
+| `get_task_history` | `GetTaskHistorySchema.json` | `get_history` | `projectId, limit?, cursor?` |
+| `list_authorized_projects` | `ListAuthorizedProjectsSchema.json` | — | `includeRevoked?` |
+| `list_available_agents` | `ListAvailableAgentsSchema.json` | — | `status?` |
 
 `ExecutionReport` (assembled by the runtime from evidence):
 

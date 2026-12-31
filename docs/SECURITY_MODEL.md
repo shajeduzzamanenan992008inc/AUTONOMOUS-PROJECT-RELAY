@@ -166,3 +166,8 @@ and are per-task, not global.
 Before any release, an external or independent review pass must cover: policy bypass attempts,
 path/command injection fuzz, prompt-injection guard effectiveness, secret-handling audit, and
 remote-access auth verification. Results are recorded; open findings gate release.
+
+## 13. Phase 1 implementation status (verified on Linux, Node 22.24.0)
+
+- **Implemented & unit-tested:** explicit consent-gated project registration, canonical `realpath` + `path.relative()` containment, traversal/NUL/sibling-prefix/symlink-escape rejection, runtime-dir & system-dir blocking, deny-by-default `CommandExecutionPolicy` (`shell: false`, shell-wrapper refusal, metacharacter/`--`/`cd`/`..` denial, env allowlist + secret-name filtering, `destructive`/`push` approval gating), untrusted output sanitization + secret redaction + injection marker flagging, append-only `audit_events`, and safe restart recovery that escalates interrupted high-risk tasks without auto-retry.
+- **Not yet implemented / untested:** Windows 10/11 NTFS junction and process-tree termination testing, OS credential store (`keytar`), remote dashboard TLS/auth, MCP boundary validation runtime, and OS-level process sandboxing.

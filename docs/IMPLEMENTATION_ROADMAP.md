@@ -27,12 +27,12 @@ estimates for a single competent engineer, not commitments.
 
 **Goal:** a workspace that type-checks and builds an empty shell.
 
-- [ ] Initialize `package.json` (private), `tsconfig.base.json`, toolchain (pnpm + TypeScript strict,
-      Vitest, ESLint, Prettier, `tsup`).
-- [ ] Create `packages/contracts` with shared types: `Task`, `TaskStatus`, `Project`, `Agent`,
+- [x] Initialize `package.json` (private), `tsconfig.base.json`, toolchain (npm workspaces + TypeScript strict,
+      Vitest, ESLint, Prettier).
+- [x] Create `packages/contracts` with shared types: `Task`, `TaskStatus`, `Project`, `Agent`,
       `Evidence`, `Report`, `Workflow`, event names, MCP tool schemas, JSON Schemas.
-- [ ] Add `docs/CONTRIBUTING.md`, root `CLAUDE.md` (project guidance), `.gitignore`, `.editorconfig`.
-- [ ] Verify: `pnpm build`, `pnpm typecheck`, `pnpm test` all green; empty-shell contracts unit test passes.
+- [ ] Add `docs/CONTRIBUTING.md`, root `CLAUDE.md` (project guidance), `.editorconfig`.
+- [x] Verify: `npm run build`, `npm run typecheck`, `npm run lint`, `npm run test`, `npm run format:check` all green.
 
 **Exit criteria:** `contracts` compiles, exports no runtime deps, schema validation tests pass.
 
@@ -40,18 +40,17 @@ estimates for a single competent engineer, not commitments.
 
 **Goal:** headless runtime with no UI that can authorize a project, enqueue a task, and persist state.
 
-- [ ] SQLite schema + migrations (WAL, `node:sqlite`/`better-sqlite3` decision per `TECHNICAL_DECISIONS.md` §3).
-- [ ] Persistence repositories: projects, tasks, dependencies, events, evidence, agents, settings, audit.
-- [ ] Project Authorization service: realpath allowlist, consent-gated add, deny-by-default.
-- [ ] Command Execution Policy: allowlist of agent binaries + args patterns; deny shell metacharacters.
-- [ ] Process Supervisor: spawn, heartbeat, timeout, graceful kill, orphan cleanup.
-- [ ] Task Orchestration Engine: queue, lifecycle state machine, dependencies, bounded retry + escalation.
-- [ ] Evidence collectors: stdout/stderr logs (capped), exit code, unified diff, test results.
-- [ ] Internal typed API (loopback, token-authed) for MCP server and desktop to call.
-- [ ] Unit tests for each subsystem (no real agent spawns yet).
+- [x] SQLite schema + migrations (WAL via Node 22 built-in `node:sqlite`, 10 tables, FK enforcement, integrity checks).
+- [x] Persistence repositories: projects, authorizations, tasks, workflows, workflow_steps, execution_events, task_evidence, agent_execution_sessions, approval_requests, audit_events.
+- [x] Project Authorization service: canonical realpath allowlist, `path.relative` containment, consent-gated add, deny-by-default, symlink escape rejection.
+- [x] Command Execution Policy: allowlist templates, shell wrapper refusal, metacharacter/`..`/`--`/scope checks, env filtering, risk approval gating.
+- [x] Process Supervisor: direct `spawn` (`shell: false`), timeout, graceful termination, duplicate prevention, capped/sanitized stdout/stderr capture, session persistence.
+- [x] Task Orchestration Engine: authoritative state machine, dependency DAG checks, evidence-gated acceptance, bounded retry + escalation, workflow tracking.
+- [ ] External evidence collectors: live git diff collector and test-runner output parser (Phase 2).
+- [ ] Internal loopback HTTP API with bearer token (deferred until Desktop/MCP integration in Phases 3–4).
+- [x] Unit & integration tests for all Phase 1 subsystems (12/12 passing in `@relay/local-runtime`, 30/30 workspace total).
 
-**Exit criteria:** a task moves through the full lifecycle to a terminal state using a **fake** adapter;
-state survives a simulated restart; unauthorized path + disallowed command are both rejected.
+**Exit criteria:** verified on Linux (Node 22.24.0) with harmless fixture scripts and simulated restarts; Windows-specific junction and process-tree tests remain to be executed on Windows 10/11.
 
 ## Phase 2 — Coding Agent Adapters
 
@@ -178,7 +177,7 @@ blocking risk.
 
 ## Next recommended implementation task (from Prompt 01)
 
-**Phase 0, step 1–2:** initialize the pnpm + TypeScript workspace and create `packages/contracts`
+**Phase 0, step 1–2:** initialize the npm + TypeScript workspace and create `packages/contracts`
 with the shared type definitions and MCP tool schemas. This is the smallest unit that unblocks all
 other work and has no external dependencies.
 

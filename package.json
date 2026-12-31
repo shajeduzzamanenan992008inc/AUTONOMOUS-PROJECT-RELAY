@@ -3,14 +3,30 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@12.31.0",
   "workspaces": [
-    "packages/*"
+    "packages/*",
+    "apps/*"
   ],
   "scripts": {
-    "test": "vitest run 2>&1 || true",
-    "lint": "eslint . --ext .ts,.js --fix 2>&1 || true",
-    "format": "prettier --check . 2>&1 || true",
-    "build": "echo 'Workspace build — not yet implemented'"
+    "dev": "node server.js",
+    "start": "node server.js",
+    "build": "npm run build --workspace=@relay/contracts && npm run build --workspace=@relay/local-runtime && npm run build --workspace=@relay/agent-adapters && npm run build --workspace=@relay/mcp-server",
+    "typecheck": "npm run typecheck --workspace=@relay/contracts && npm run typecheck --workspace=@relay/local-runtime && npm run typecheck --workspace=@relay/agent-adapters && npm run typecheck --workspace=@relay/mcp-server",
+    "test": "npm run test --workspace=@relay/contracts && npm run test --workspace=@relay/local-runtime && npm run test --workspace=@relay/agent-adapters && npm run test --workspace=@relay/mcp-server",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "dependencies": {
+    "express": "^5.3.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^22.20.8",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
+    "prettier": "^3.10.3",
+    "typescript": "6.0.3",
+    "typescript-eslint": "^8.79.0"
   }
 }

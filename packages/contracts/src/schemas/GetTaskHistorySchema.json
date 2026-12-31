@@ -15,9 +15,8 @@
       "default": 50
     },
     "cursor": {
-      "type": "string",
-      "pattern": "^task_[a-z0-9-]+$",
-      "null": true
+      "type": ["string", "null"],
+      "pattern": "^task_[a-z0-9-]+$"
     }
   },
   "additionalProperties": false

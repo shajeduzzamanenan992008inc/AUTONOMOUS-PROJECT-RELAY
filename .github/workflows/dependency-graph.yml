@@ -1,0 +1,41 @@
+# Dependency Graph Configuration
+
+# Configuration for dependency graph visualization
+# This repository uses pnpm workspaces with internal @relay/* packages
+
+# Package managers that support dependency graph
+package-manager:
+  pnpm: true
+  npm: false
+  yarn: false
+
+# Internal package dependencies
+internal-packages:
+  - @relay/contracts
+  - @relay/local-runtime
+  - @relay/agent-adapters
+  - @relay/mcp-server
+
+# Dependency types
+dependency-types:
+  production:
+    - @relay/contracts
+    - @relay/local-runtime
+    - @relay/agent-adapters
+    - @relay/mcp-server
+  devDependencies:
+    - zod
+    - vitest
+
+# Workspace structure
+workspace:
+  root: .
+  packages:
+    - packages/*
+    - apps/*
+
+# Exclude from graph
+exclude:
+  - node_modules
+  - .pnpm
+  - dist

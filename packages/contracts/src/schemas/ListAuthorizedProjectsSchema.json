@@ -1,0 +1,12 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ListAuthorizedProjects",
+  "type": "object",
+  "properties": {
+    "includeRevoked": {
+      "type": "boolean",
+      "default": false
+    }
+  },
+  "additionalProperties": false
+}

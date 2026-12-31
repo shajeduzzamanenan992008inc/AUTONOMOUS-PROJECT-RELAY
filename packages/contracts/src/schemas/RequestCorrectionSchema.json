@@ -29,7 +29,15 @@
           },
           "kind": {
             "type": "string",
-            "enum": ["exit_code_zero", "tests_pass", "diff_nonempty", "file_exists", "file_absent", "pattern_in_log", "custom"]
+            "enum": [
+              "exit_code_zero",
+              "tests_pass",
+              "diff_nonempty",
+              "file_exists",
+              "file_absent",
+              "pattern_in_log",
+              "custom"
+            ]
           },
           "params": {
             "type": "object",

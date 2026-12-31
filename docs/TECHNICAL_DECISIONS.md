@@ -19,7 +19,7 @@
 | 8 | Remote dashboard access | Loopback default; token + TLS opt-in | Always-LAN (REJECTED), VPN-only |
 | 9 | Agent spawning | Direct `spawn`, `shell:false` | Shell wrapper (REJECTED), OS job objects |
 | 10 | Testing | Vitest (unit) + integration + e2e | Jest, Mocha, Playwright-only |
-| 11 | Package manager | pnpm | npm, yarn |
+| 11 | Package manager | npm workspaces | pnpm, yarn |
 | 12 | Build/bundle | tsup + electron-builder | webpack, esbuild alone, Vite build |
 
 ## 1. Desktop shell — Electron + React + TypeScript
@@ -172,16 +172,20 @@ assertions/watch, more setup — rejected); Playwright-only (covers UI but not e
 
 **Trade-off:** Vitest is newer than Jest but integrates cleanly with the Vite/TS toolchain and is fast.
 
-## 11. Package manager — pnpm
+## 11. Package manager — npm workspaces
 
-**Chosen.** pnpm for fast, disk-efficient, deterministic installs in a monorepo with workspaces, strict
-dependency isolation, and good Windows support.
+**Chosen.** npm (v10+, bundled with Node 22) with `"workspaces": ["packages/*"]` is the authoritative
+package manager for this repository. It runs natively in the runtime environment without requiring an
+external package manager binary, keeps a single `package-lock.json` lockfile, and hoists shared dev
+tooling (`typescript`, `eslint`, `typescript-eslint`, `prettier`) once at the workspace root.
 
-**Alternatives:** npm (workspaces work but slower/less strict isolation — rejected); yarn (fine but no
-advantage over pnpm here — rejected).
+**Alternatives:** pnpm (not installed in the current runtime environment; previously planned in
+Prompt 01 — superseded for consistency rather than maintaining two competing workspace configs);
+yarn (no advantage over npm here — rejected).
 
-**Trade-off:** pnpm's symlinked store can occasionally confuse native module build tooling
-(`better-sqlite3`, `keytar`) on Windows; mitigated with `node-linker=hoisted` config if needed.
+**Trade-off:** npm workspaces use flatter hoisting than pnpm's strict store, so package manifests
+should continue declaring their own runtime dependencies explicitly (e.g. `zod` in
+`packages/contracts/package.json`) rather than relying on hoisted transitive packages.
 
 ## 12. Build / bundle — tsup + electron-builder
 

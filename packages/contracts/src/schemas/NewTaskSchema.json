@@ -2,7 +2,15 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "NewTask",
   "type": "object",
-  "required": ["projectId", "mode", "title", "workingDir", "acceptanceCriteria", "riskLevel", "retryPolicy"],
+  "required": [
+    "projectId",
+    "mode",
+    "title",
+    "workingDir",
+    "acceptanceCriteria",
+    "riskLevel",
+    "retryPolicy"
+  ],
   "properties": {
     "projectId": {
       "type": "string",
@@ -50,7 +58,15 @@
           },
           "kind": {
             "type": "string",
-            "enum": ["exit_code_zero", "tests_pass", "diff_nonempty", "file_exists", "file_absent", "pattern_in_log", "custom"]
+            "enum": [
+              "exit_code_zero",
+              "tests_pass",
+              "diff_nonempty",
+              "file_exists",
+              "file_absent",
+              "pattern_in_log",
+              "custom"
+            ]
           },
           "params": {
             "type": "object",

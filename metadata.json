@@ -1,0 +1,4 @@
+{
+  "name": "AUTONOMOUS-PROJECT-RELAY",
+  "description": "Phase 1.1 foundation and hardened Local Runtime Core for a Windows Desktop Application + Web Dashboard orchestration system (shared contracts, 9 canonical MCP tool contracts, SQLite persistence, and policy-enforced process supervision)."
+}

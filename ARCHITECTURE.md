@@ -65,9 +65,11 @@ unrestricted filesystem, shell, or credential access.
                                          ▼
    ┌──────────────────────────────────────────────────────────────┐
    │                    RELAY MCP SERVER                          │
-   │  registers tools: submit_task · get_task_status · get_report │
-   │                   get_diff · get_test_results · submit_correction
-   │                   get_history · ping · capabilities          │
+   │  canonical 9 tools (contracts/mcp-registry.ts):              │
+   │  submit_task · get_task_status · get_agent_report ·          │
+   │  get_code_diff · get_test_results · request_correction ·     │
+   │  get_task_history · list_authorized_projects ·               │
+   │  list_available_agents                                       │
    └──────────────────────────────┬───────────────────────────────┘
                                   │ internal typed API (in-process or loopback HTTP + token)
                                   ▼
@@ -76,13 +78,13 @@ unrestricted filesystem, shell, or credential access.
    │  ┌────────────────────┐  ┌────────────────────────────────┐  │
    │  │ Task Orchestration │  │ Command Execution Policy       │  │
    │  │ Engine             │  │ Project Authorization          │  │
-   │  │ (queue, lifecycle, │  │ Agent Registry                │  │
-   │  │  retry, acceptance)│  │ Process Supervisor            │  │
+   │  │ (queue, lifecycle, │  │ Agent Registry                 │  │
+   │  │  retry, acceptance)│  │ Process Supervisor             │  │
    │  └─────────┬──────────┘  └───────────────┬────────────────┘  │
    │            │                             │                   │
    │  ┌─────────▼──────────┐   ┌──────────────▼────────────────┐  │
    │  │ SQLite persistence │   │ Coding Agent Adapters         │  │
-   │  │ (better-sqlite3)   │   │ claude-code · codex · gemini  │  │
+   │  │ (node:sqlite v2)   │   │ (packages/agent-adapters)     │  │
    │  └────────────────────┘   └──────────────┬────────────────┘  │
    │  ┌────────────────────┐   ┌──────────────▼────────────────┐  │
    │  │ Notification Hub   │   │ Web Dashboard HTTP API        │  │
@@ -123,50 +125,48 @@ agent status, execution reports, logs/history, configuration) for browser access
 `127.0.0.1` (loopback). Remote access is possible only with explicit auth configuration and TLS
 (`TECHNICAL_DECISIONS.md` §8). It shares `contracts` types and components with the desktop renderer.
 
-### C. RELAY MCP Server (`packages/mcp-server`)
+### C. RELAY MCP Server (`apps/mcp-server`)
 
-Implements the official Model Context Protocol. Exposes **tools only**; it is a tool provider,
-not a client driver. Tool set (stable IDs, contract `MCP_TOOL_SCHEMAS` in `COMPONENT_INTERFACES.md`):
+Implemented in Phase 2 using the official `@modelcontextprotocol/sdk` (`^1.32.3`) and bound directly to `packages/contracts/src/mcp-registry.ts`. Exposes the **9 canonical tools**:
 
-| Tool | Purpose |
-|---|---|
-| `submit_task` | Submit a task (target, scope, mode, acceptance criteria). |
-| `submit_correction` | Submit a correction task for a prior task (task completion mode, dependency-bound). |
-| `get_task_status` | Poll status of one task. |
-| `get_report` | Retrieve the execution report of a task. |
-| `get_diff` | Retrieve the unified diff produced by a task. |
-| `get_test_results` | Retrieve test evidence for a task. |
-| `get_history` | Paginated execution history. |
-| `ping` | Liveness. |
-| `capabilities` | Declared adapter capabilities for negotiation. |
+| Canonical Tool | Legacy Alias | Purpose |
+|---|---|---|
+| `submit_task` | — | Submit a task (target, scope, mode, acceptance criteria). |
+| `get_task_status` | — | Poll status and retry count of one task. |
+| `get_agent_report` | `get_report` | Retrieve the sanitized execution report and content hash of a task. |
+| `get_code_diff` | `get_diff` | Retrieve the unified diff produced by a task. |
+| `get_test_results` | — | Retrieve structured test evidence for a task. |
+| `request_correction` | `submit_correction` | Submit a correction task referencing a prior task (dependency-bound). |
+| `get_task_history` | `get_history` | Paginated execution history for an authorized project. |
+| `list_authorized_projects` | — | List project directories explicitly authorized by the user. |
+| `list_available_agents` | — | List probed local coding agents and capability status. |
 
 The server validates every input against a JSON Schema, enforces authorization (project allowlist,
 approval flags), and forwards to the runtime via the internal API. It holds **no** filesystem,
 process, or credential authority itself.
 
-### D. RELAY Local Runtime (`packages/local-runtime`)
+### D. RELAY Local Runtime (`apps/local-runtime`)
 
-The execution core. Runs on the user's Windows PC as a Node.js background process, spawned by the
-desktop app or standalone (headless). Responsibilities:
+The execution core (Phase 1 implemented as `@relay/local-runtime`; see `docs/LOCAL_RUNTIME.md`). Runs
+as a Node.js 22+ headless runtime with zero Electron/React/MCP dependencies. Responsibilities:
 
 - Enforce the Command Execution Policy and Project Authorization on every operation.
 - Run the Task Orchestration Engine (queue, lifecycle, retries, failure handling, acceptance gates).
-- Supervise agent child processes (spawn, heartbeat, timeout, graceful kill, orphan cleanup).
-- Collect and persist evidence: logs, unified diffs, test results, exit codes, reports.
-- Serve the Web Dashboard HTTP API and the internal typed API.
-- Expose event subscriptions (task/project/agent events) for desktop and dashboard.
-- Persist workflow state to SQLite (WAL) so the backend can resume independently of the planner.
+- Supervise generic child processes (spawn with `shell: false`, timeout, graceful termination, duplicate prevention).
+- Record sanitized, content-hashed evidence metadata and evaluate acceptance criteria.
+- Expose a typed internal API and persistable event bus for future Desktop, Dashboard, and MCP integrations.
+- Persist workflow/task/session/audit state to SQLite (WAL via built-in `node:sqlite`).
 
-### E. Coding Agent Adapters (`packages/adapters`)
+### E. Coding Agent Adapters (`packages/agent-adapters`)
 
-Extensible adapter interface `CodingAgentAdapter` implemented per agent:
+Extensible adapter interface `CodingAgentAdapter` implemented in Phase 2 (`@relay/agent-adapters`) via `BaseCliAgentAdapter` and registered in `AgentRegistry`:
 
 | Adapter | Notes |
 |---|---|
-| `claude-code` | Primary. Uses the `claude` CLI in the target directory; `--print`/non-interactive mode, session resume for corrections. |
-| `codex` | `codex exec` non-interactive; capability probe `codex --version`. |
-| `gemini-cli` | `gemini` CLI; capability probe `gemini --version`. |
-| (extensible) | New adapters register via the adapter registry; no core change. |
+| `claude-code` | Primary. Uses `claude --version` and `claude -p <prompt> --output-format json` inside the authorized working directory. |
+| `codex` | Uses `codex --version` and `codex exec --json --sandbox <read-only\|workspace-write> <prompt>`. |
+| `gemini-cli` | Uses `gemini --version` and `gemini -p <prompt> --output-format json`. |
+| (extensible) | New adapters register via `AgentRegistry`; no core change. |
 
 Every adapter implements a **verified capability interface**: a probe method returns declared
 capabilities (supports `diff`, `test`, `resume`, `timeout`, etc.). No adapter is assumed to support
@@ -241,7 +241,7 @@ ChatGPT (when connected) is the planner/reviewer; RELAY executes, collects evide
 Trigger: user requests a specific feature, module, or bug fix.
 Behavior: RELAY creates exactly that task plus its declared necessary dependencies, and nothing else.
 Scope is never expanded without a new authorization. Corrections are submitted as new tasks bound to
-the prior task (via `submit_correction`), never as silent edits to a completed task.
+the prior task (via `request_correction`), never as silent edits to a completed task.
 
 ### Scope control
 - The engine refuses to create a task whose target path is outside the authorized project allowlist.

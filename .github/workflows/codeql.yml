@@ -1,0 +1,30 @@
+# CodeQL Configuration
+
+# Controls the extraction of codeql databases for this repository
+# See: https://codeql.github.com/docs/creating-codeql-databases/
+
+# Runner setup
+language: typescript
+
+# Build command before extraction
+build:
+  # For TypeScript projects, use the appropriate build command
+  # This varies based on the project setup
+  # If using tsc:  tsc --build
+
+# Extract databases after build
+# If using GitHub Actions, use the CodeQL Action
+# Otherwise, run: codeql database create <name> --language=<language> --source-root=<path>
+
+# Advanced: configure which folders to include/exclude
+# paths:
+#   - src
+#   - packages
+
+# If you want to exclude node_modules and other generated paths
+exclude:
+  - node_modules
+  - **/*.test.ts
+  - **/*.spec.ts
+  - dist
+  - .pnpm

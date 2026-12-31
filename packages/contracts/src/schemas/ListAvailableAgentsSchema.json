@@ -1,0 +1,12 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ListAvailableAgents",
+  "type": "object",
+  "properties": {
+    "status": {
+      "type": "string",
+      "enum": ["probed", "unsupported", "not_installed", "error"]
+    }
+  },
+  "additionalProperties": false
+}

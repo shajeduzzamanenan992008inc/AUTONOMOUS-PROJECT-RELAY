@@ -1,0 +1,8 @@
+node_modules
+dist
+.github
+docs
+public
+README.md
+package-lock.json
+bun.lock

@@ -122,7 +122,7 @@ bundle. Criteria are evaluated by the engine against collected evidence:
 - `dependsOn: TaskId[]`. A task may be `queued` only when all dependencies are in a terminal state.
 - `continuous_project` workflows use an ordered plan where each task typically depends on the previous
   one (planning → implementation → test → review).
-- `submit_correction` always sets `dependsOn: [baseTaskId]` and mode `task_completion`, so a
+- `request_correction` always sets `dependsOn: [baseTaskId]` and mode `task_completion`, so a
   correction cannot run before the task it corrects reaches a terminal state.
 - **Dependency cycles** are rejected at submission (graph is validated to be acyclic).
 - A dependency that ends `failed`/`escalated`/`rejected` blocks its dependents from dispatch; the

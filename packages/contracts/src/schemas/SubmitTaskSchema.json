@@ -9,9 +9,8 @@
       "pattern": "^project_[a-z0-9-]+$"
     },
     "agentId": {
-      "type": "string",
-      "pattern": "^agent_[a-z0-9-]+$",
-      "null": true
+      "type": ["string", "null"],
+      "pattern": "^agent_[a-z0-9-]+$"
     },
     "mode": {
       "type": "string",
@@ -50,7 +49,15 @@
           },
           "kind": {
             "type": "string",
-            "enum": ["exit_code_zero", "tests_pass", "diff_nonempty", "file_exists", "file_absent", "pattern_in_log", "custom"]
+            "enum": [
+              "exit_code_zero",
+              "tests_pass",
+              "diff_nonempty",
+              "file_exists",
+              "file_absent",
+              "pattern_in_log",
+              "custom"
+            ]
           },
           "params": {
             "type": "object",

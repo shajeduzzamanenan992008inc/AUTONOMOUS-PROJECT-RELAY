@@ -52,10 +52,19 @@ export enum TaskRiskLevel {
   Push = "push",
 }
 
+export type AcceptanceCriterionKind =
+  | "exit_code_zero"
+  | "tests_pass"
+  | "diff_nonempty"
+  | "file_exists"
+  | "file_absent"
+  | "pattern_in_log"
+  | "custom";
+
 /** A single acceptance criterion declared by the planner. */
 export interface AcceptanceCriterion {
   id: string;
-  kind: string;
+  kind: AcceptanceCriterionKind;
   params?: Record<string, unknown>;
   description: string;
 }
@@ -122,7 +131,10 @@ export interface TaskEvidence {
 
 /** Individual test suite / result. */
 export interface TestResult {
-  total: number; passed: number; failed: number; skipped: number;
+  total: number;
+  passed: number;
+  failed: number;
+  skipped: number;
   durationMs: number;
   suites?: Array<{ name: string; passed: number; failed: number; skipped: number }>;
   raw?: string;
@@ -305,17 +317,37 @@ export const CONTRACTS_VERSION = "0.1.0";
  *     Generated JSON Schemas live in packages/contracts/src/schemas/.
  * --------------------------------------------------------------------------- */
 
+export const zAcceptanceCriterionKind = z.enum([
+  "exit_code_zero",
+  "tests_pass",
+  "diff_nonempty",
+  "file_exists",
+  "file_absent",
+  "pattern_in_log",
+  "custom",
+]);
+
 export const zAcceptanceCriterion = z.object({
   id: z.string(),
-  kind: z.string(),
-  params: z.record(z.unknown()).optional(),
+  kind: zAcceptanceCriterionKind,
+  params: z.record(z.string(), z.unknown()).optional(),
   description: z.string(),
 });
 
 export const zTaskStatus = z.enum([
-  "created", "queued", "blocked_waiting_deps", "awaiting_approval",
-  "dispatched", "running", "collecting_evidence", "reviewing",
-  "completed", "failed", "cancelled", "escalated", "rejected",
+  "created",
+  "queued",
+  "blocked_waiting_deps",
+  "awaiting_approval",
+  "dispatched",
+  "running",
+  "collecting_evidence",
+  "reviewing",
+  "completed",
+  "failed",
+  "cancelled",
+  "escalated",
+  "rejected",
 ]);
 
 export const zTaskMode = z.enum(["continuous_project", "task_completion"]);
@@ -363,47 +395,63 @@ export const zTask = z.object({
   updatedAt: z.string(),
   status: zTaskStatus,
   attemptCount: z.number(),
-  result: z.object({
-    outcome: z.enum(["completed", "failed", "cancelled", "escalated", "rejected"]),
-    exitCode: z.number(),
-    startedAt: z.string(),
-    finishedAt: z.string(),
-    durationMs: z.number(),
-    evidence: z.object({
-      logId: z.string(),
-      diff: z.object({
-        path: z.string(),
-        sha256: z.string(),
-        added: z.number(),
-        removed: z.number(),
-        unified: z.string(),
-      }).optional(),
-      testResults: z.object({
-        total: z.number(),
-        passed: z.number(),
-        failed: z.number(),
-        skipped: z.number(),
-        durationMs: z.number(),
-        suites: z.array(z.object({
-          name: z.string(),
-          passed: z.number(),
-          failed: z.number(),
-          skipped: z.number(),
-        })).optional(),
-        raw: z.string(),
-      }).optional(),
-      filesChanged: z.array(z.string()).default([]),
-      metrics: z.object({
-        peakMemoryMb: z.number().optional(),
-        outputBytes: z.number(),
-      }).optional(),
-    }).optional(),
-    failure: z.object({
-      kind: z.string(),
-      message: z.string(),
-      classifiedAt: z.string(),
-    }).optional(),
-  }).optional(),
+  result: z
+    .object({
+      outcome: z.enum(["completed", "failed", "cancelled", "escalated", "rejected"]),
+      exitCode: z.number(),
+      startedAt: z.string(),
+      finishedAt: z.string(),
+      durationMs: z.number(),
+      evidence: z
+        .object({
+          logId: z.string(),
+          diff: z
+            .object({
+              path: z.string(),
+              sha256: z.string(),
+              added: z.number(),
+              removed: z.number(),
+              unified: z.string(),
+            })
+            .optional(),
+          testResults: z
+            .object({
+              total: z.number(),
+              passed: z.number(),
+              failed: z.number(),
+              skipped: z.number(),
+              durationMs: z.number(),
+              suites: z
+                .array(
+                  z.object({
+                    name: z.string(),
+                    passed: z.number(),
+                    failed: z.number(),
+                    skipped: z.number(),
+                  }),
+                )
+                .optional(),
+              raw: z.string(),
+            })
+            .optional(),
+          filesChanged: z.array(z.string()).default([]),
+          metrics: z
+            .object({
+              peakMemoryMb: z.number().optional(),
+              outputBytes: z.number(),
+            })
+            .optional(),
+        })
+        .optional(),
+      failure: z
+        .object({
+          kind: z.string(),
+          message: z.string(),
+          classifiedAt: z.string(),
+        })
+        .optional(),
+    })
+    .optional(),
   approvedAt: z.string().optional(),
   approvedBy: z.string().optional(),
 });
@@ -414,40 +462,54 @@ export const zTaskResult = z.object({
   startedAt: z.string(),
   finishedAt: z.string(),
   durationMs: z.number(),
-  evidence: z.object({
-    logId: z.string(),
-    diff: z.object({
-      path: z.string(),
-      sha256: z.string(),
-      added: z.number(),
-      removed: z.number(),
-      unified: z.string(),
-    }).optional(),
-    testResults: z.object({
-      total: z.number(),
-      passed: z.number(),
-      failed: z.number(),
-      skipped: z.number(),
-      durationMs: z.number(),
-      suites: z.array(z.object({
-        name: z.string(),
-        passed: z.number(),
-        failed: z.number(),
-        skipped: z.number(),
-      })).optional(),
-      raw: z.string(),
-    }).optional(),
-    filesChanged: z.array(z.string()).default([]),
-    metrics: z.object({
-      peakMemoryMb: z.number().optional(),
-      outputBytes: z.number(),
-    }).optional(),
-  }).optional(),
-  failure: z.object({
-    kind: z.string(),
-    message: z.string(),
-    classifiedAt: z.string(),
-  }).optional(),
+  evidence: z
+    .object({
+      logId: z.string(),
+      diff: z
+        .object({
+          path: z.string(),
+          sha256: z.string(),
+          added: z.number(),
+          removed: z.number(),
+          unified: z.string(),
+        })
+        .optional(),
+      testResults: z
+        .object({
+          total: z.number(),
+          passed: z.number(),
+          failed: z.number(),
+          skipped: z.number(),
+          durationMs: z.number(),
+          suites: z
+            .array(
+              z.object({
+                name: z.string(),
+                passed: z.number(),
+                failed: z.number(),
+                skipped: z.number(),
+              }),
+            )
+            .optional(),
+          raw: z.string(),
+        })
+        .optional(),
+      filesChanged: z.array(z.string()).default([]),
+      metrics: z
+        .object({
+          peakMemoryMb: z.number().optional(),
+          outputBytes: z.number(),
+        })
+        .optional(),
+    })
+    .optional(),
+  failure: z
+    .object({
+      kind: z.string(),
+      message: z.string(),
+      classifiedAt: z.string(),
+    })
+    .optional(),
   approvedAt: z.string().optional(),
   approvedBy: z.string().optional(),
 });
@@ -468,14 +530,16 @@ export const zAgentInfo = z.object({
   displayName: z.string(),
   binaryPath: z.string(),
   status: z.enum(["probed", "unsupported", "not_installed", "error"]),
-  capabilities: z.object({
-    supportsDiff: z.boolean(),
-    supportsTestResults: z.boolean(),
-    supportsResume: z.boolean(),
-    supportsTimeout: z.boolean(),
-    maxOutputBytes: z.number(),
-    version: z.string().optional(),
-  }).optional(),
+  capabilities: z
+    .object({
+      supportsDiff: z.boolean(),
+      supportsTestResults: z.boolean(),
+      supportsResume: z.boolean(),
+      supportsTimeout: z.boolean(),
+      maxOutputBytes: z.number(),
+      version: z.string().optional(),
+    })
+    .optional(),
   lastProbedAt: z.string().optional(),
 });
 

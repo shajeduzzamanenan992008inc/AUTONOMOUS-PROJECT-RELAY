@@ -1,0 +1,208 @@
+export interface Migration {
+  version: number;
+  name: string;
+  sql: string;
+}
+
+export const MIGRATIONS: readonly Migration[] = [
+  {
+    version: 1,
+    name: "initial_schema",
+    sql: `
+      CREATE TABLE IF NOT EXISTS projects (
+        id TEXT PRIMARY KEY,
+        realpath TEXT NOT NULL UNIQUE,
+        display_name TEXT NOT NULL,
+        authorized_at TEXT NOT NULL,
+        consent_hash TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('active', 'suspended', 'revoked')),
+        last_accessed_at TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS project_authorizations (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL,
+        consent_hash TEXT NOT NULL,
+        allowed_ops_json TEXT NOT NULL,
+        arg_allowlist_json TEXT,
+        granted_by TEXT NOT NULL,
+        granted_at TEXT NOT NULL,
+        revoked_at TEXT,
+        revoked_by TEXT,
+        status TEXT NOT NULL CHECK (status IN ('active', 'revoked')),
+        FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS workflows (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL,
+        mode TEXT NOT NULL CHECK (mode IN ('continuous_project', 'task_completion')),
+        name TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('planning', 'active', 'paused', 'completed', 'cancelled')),
+        task_order_json TEXT NOT NULL,
+        current_index INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE RESTRICT
+      );
+
+      CREATE TABLE IF NOT EXISTS tasks (
+        id TEXT PRIMARY KEY,
+        workflow_id TEXT,
+        project_id TEXT NOT NULL,
+        agent_id TEXT,
+        mode TEXT NOT NULL CHECK (mode IN ('continuous_project', 'task_completion')),
+        title TEXT NOT NULL,
+        description TEXT NOT NULL,
+        working_dir TEXT NOT NULL,
+        depends_on_json TEXT NOT NULL,
+        acceptance_criteria_json TEXT NOT NULL,
+        risk_level TEXT NOT NULL CHECK (risk_level IN ('read', 'write', 'destructive', 'push')),
+        retry_policy_json TEXT NOT NULL,
+        timeout_ms INTEGER,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN (
+          'created', 'queued', 'blocked_waiting_deps', 'awaiting_approval',
+          'dispatched', 'running', 'collecting_evidence', 'reviewing',
+          'completed', 'failed', 'cancelled', 'escalated', 'rejected'
+        )),
+        attempt_count INTEGER NOT NULL DEFAULT 0,
+        result_json TEXT,
+        approved_at TEXT,
+        approved_by TEXT,
+        FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE RESTRICT,
+        FOREIGN KEY (workflow_id) REFERENCES workflows(id) ON DELETE SET NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS workflow_steps (
+        id TEXT PRIMARY KEY,
+        workflow_id TEXT NOT NULL,
+        task_id TEXT NOT NULL,
+        step_index INTEGER NOT NULL,
+        depends_on_task_id TEXT,
+        created_at TEXT NOT NULL,
+        UNIQUE (workflow_id, step_index),
+        UNIQUE (workflow_id, task_id),
+        FOREIGN KEY (workflow_id) REFERENCES workflows(id) ON DELETE CASCADE,
+        FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE,
+        FOREIGN KEY (depends_on_task_id) REFERENCES tasks(id) ON DELETE SET NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS execution_events (
+        id TEXT PRIMARY KEY,
+        task_id TEXT,
+        workflow_id TEXT,
+        type TEXT NOT NULL,
+        from_status TEXT,
+        to_status TEXT,
+        details TEXT,
+        payload_json TEXT,
+        timestamp TEXT NOT NULL,
+        FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE,
+        FOREIGN KEY (workflow_id) REFERENCES workflows(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS task_evidence (
+        id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL,
+        log_id TEXT NOT NULL,
+        stdout_sanitized TEXT,
+        stderr_sanitized TEXT,
+        diff_json TEXT,
+        test_results_json TEXT,
+        files_changed_json TEXT NOT NULL,
+        metrics_json TEXT,
+        content_hash TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS agent_execution_sessions (
+        id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL,
+        project_id TEXT NOT NULL,
+        agent_id TEXT,
+        pid INTEGER,
+        command_id TEXT NOT NULL,
+        executable TEXT NOT NULL,
+        args_json TEXT NOT NULL,
+        working_dir TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN (
+          'starting', 'running', 'completed', 'failed', 'timed_out', 'terminated', 'interrupted'
+        )),
+        exit_code INTEGER,
+        signal TEXT,
+        started_at TEXT NOT NULL,
+        finished_at TEXT,
+        duration_ms INTEGER,
+        stdout_bytes INTEGER NOT NULL DEFAULT 0,
+        stderr_bytes INTEGER NOT NULL DEFAULT 0,
+        truncated INTEGER NOT NULL DEFAULT 0,
+        error_message TEXT,
+        FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE,
+        FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE RESTRICT
+      );
+
+      CREATE TABLE IF NOT EXISTS approval_requests (
+        id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL,
+        risk_level TEXT NOT NULL CHECK (risk_level IN ('read', 'write', 'destructive', 'push')),
+        requested_by TEXT NOT NULL CHECK (requested_by IN ('user', 'mcp_client')),
+        requested_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        approved INTEGER NOT NULL DEFAULT 0 CHECK (approved IN (0, 1)),
+        approved_by TEXT,
+        approved_at TEXT,
+        denied_at TEXT,
+        denied_by TEXT,
+        reason TEXT,
+        FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS audit_events (
+        id TEXT PRIMARY KEY,
+        actor TEXT NOT NULL CHECK (actor IN ('user', 'mcp_client', 'runtime', 'system')),
+        action TEXT NOT NULL,
+        target TEXT NOT NULL,
+        outcome TEXT NOT NULL CHECK (outcome IN ('success', 'failure', 'denied')),
+        detail TEXT,
+        timestamp TEXT NOT NULL,
+        content_hash TEXT
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_project_authorizations_project ON project_authorizations(project_id, status);
+      CREATE INDEX IF NOT EXISTS idx_tasks_project_status ON tasks(project_id, status);
+      CREATE INDEX IF NOT EXISTS idx_tasks_workflow ON tasks(workflow_id);
+      CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status);
+      CREATE INDEX IF NOT EXISTS idx_workflows_project ON workflows(project_id, status);
+      CREATE INDEX IF NOT EXISTS idx_execution_events_task ON execution_events(task_id, timestamp);
+      CREATE INDEX IF NOT EXISTS idx_execution_events_type ON execution_events(type, timestamp);
+      CREATE INDEX IF NOT EXISTS idx_task_evidence_task ON task_evidence(task_id, created_at);
+      CREATE INDEX IF NOT EXISTS idx_sessions_task ON agent_execution_sessions(task_id, status);
+      CREATE INDEX IF NOT EXISTS idx_sessions_project_status ON agent_execution_sessions(project_id, status);
+      CREATE INDEX IF NOT EXISTS idx_approval_requests_task ON approval_requests(task_id, approved);
+      CREATE INDEX IF NOT EXISTS idx_audit_events_timestamp ON audit_events(timestamp);
+      CREATE INDEX IF NOT EXISTS idx_audit_events_target ON audit_events(target);
+    `,
+  },
+  {
+    version: 2,
+    name: "hardening_integrity_and_claims",
+    sql: `
+      ALTER TABLE task_evidence ADD COLUMN project_id TEXT REFERENCES projects(id) ON DELETE RESTRICT;
+
+      UPDATE task_evidence
+      SET project_id = (SELECT project_id FROM tasks WHERE tasks.id = task_evidence.task_id)
+      WHERE project_id IS NULL;
+
+      CREATE INDEX IF NOT EXISTS idx_task_evidence_project ON task_evidence(project_id, task_id);
+
+      ALTER TABLE agent_execution_sessions ADD COLUMN executable_sha256 TEXT;
+
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_sessions_unique_active_task
+      ON agent_execution_sessions(task_id)
+      WHERE status IN ('starting', 'running');
+    `,
+  },
+];

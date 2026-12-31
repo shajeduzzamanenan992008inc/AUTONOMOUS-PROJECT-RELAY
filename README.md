@@ -1,103 +1,94 @@
 # AUTONOMOUS-PROJECT-RELAY
 
-> An autonomous AI-assisted software engineering orchestration system for Windows.
-> **Status: FOUNDATION ONLY — architecture and design phase. No application code yet.**
+> An autonomous AI-assisted software engineering orchestration system targeting **Windows Desktop Application + Web Dashboard** (**NOT** Android or iOS).
+> **Current Status: Phase 2 complete — Shared Contracts, Hardened Local Runtime Core, Coding Agent Adapters, and Operational MCP Server (`@relay/contracts`, `@relay/local-runtime`, `@relay/agent-adapters`, `@relay/mcp-server`).** Phase 3+ (Desktop App, Web Dashboard, Telegram, Windows installer, cloud deployment) has **not** started.
 
 ## What is this?
 
-`AUTONOMOUS-PROJECT-RELAY` (internal codename `relay`) is a local orchestration layer that lets a
-planning agent (ChatGPT, via MCP, when connected) dispatch coding tasks to a selected local coding
-agent (Claude Code, Codex, Gemini CLI), supervise that agent inside an **explicitly authorized
-project directory**, collect evidence (logs, diffs, test results), and return it to the planner for
-review — all without giving any agent unrestricted filesystem, shell, or credential access.
+`AUTONOMOUS-PROJECT-RELAY` (internal codename `relay`) is a local orchestration layer that will allow a planning agent (via MCP, when implemented and connected) to dispatch bounded coding tasks to local coding agents (`claude-code`, `codex`, `gemini-cli`), supervise execution inside an **explicitly authorized project directory**, collect verifiable evidence (sanitized logs, diffs, test results), and return it for review — without granting unrestricted filesystem, shell, or credential access.
 
-The intended workflow:
+## Product Surfaces & Actual Implementation Status
 
-1. User gives an instruction to ChatGPT.
-2. ChatGPT prepares an implementation plan and coding task.
-3. ChatGPT communicates with RELAY through its MCP integration.
-4. RELAY securely forwards the task to a selected local coding agent.
-5. The coding agent works inside the authorized project directory.
-6. RELAY collects execution status, logs, code changes, test results, and reports.
-7. ChatGPT retrieves and reviews the results.
-8. If corrections are necessary, another task can be dispatched.
-9. The workflow continues according to the authorized task scope.
-10. When all acceptance criteria pass, the workflow stops and notifies the user.
+| Surface | Target Platform / Role | Current Status |
+| --- | --- | --- |
+| Shared Contracts (`packages/contracts`) | `@relay/contracts` — Zod validators, 10 Draft-07 JSON Schemas, authoritative 9-tool `MCP_TOOL_REGISTRY` | Implemented & tested (Phase 0 / 1.1) |
+| Local Runtime Core (`apps/local-runtime`) | `@relay/local-runtime` — SQLite (`node:sqlite` v2), authorization, command policy, process supervisor, task engine, audit log, event bus, startup recovery | Implemented & hardened on Linux (Phase 1 / 1.1); Windows checks `NOT RUN — WINDOWS ENVIRONMENT REQUIRED` |
+| Dev Preview Inspector (`server.js`, `public/index.html`) | Local loopback-only repository schema/doc/validator inspector (`127.0.0.1:3000`) | Implemented for dev preview only (**NOT** production runtime, MCP server, or dashboard) |
+| Coding Agent Adapters (`packages/agent-adapters`) | `@relay/agent-adapters` — `AgentRegistry`, `TaskExecutionPipeline`, and real CLI adapters (`claude-code`, `codex`, `gemini-cli`) | Implemented & fixture-tested (Phase 2); real CLIs not installed on this Linux host |
+| RELAY MCP Server (`apps/mcp-server`) | `@relay/mcp-server` — Operational MCP server exposing all 9 canonical tools via `stdio` (default) or loopback-only HTTP | Implemented & tested (Phase 2) |
+| Windows Desktop App (Electron) | Project authorization UI, approvals, live monitoring, settings | Not started (Phase 3+) |
+| Web Dashboard (React) | Project overview, task/agent status, reports, logs/history | Not started (Phase 3+) |
+| Windows Installer (`.exe`) | Windows 10 / 11 desktop packaging | Not started |
 
-## Product surfaces
+> **Target Platform:** Windows 10 / Windows 11 Desktop Application + Web Dashboard. **NOT** Android, iOS, or macOS.
 
-| Surface | Description |
-|---|---|
-| Windows Desktop App (Electron) | Project selection, agent connection management, task monitoring, history, settings, notifications/sound. |
-| Web Dashboard (React) | Project overview, task/agent status, reports, logs/history, configuration. |
-| RELAY MCP Server | MCP tools for task submission, status, reports, diffs, test results, corrections, history. |
-| RELAY Local Runtime | Executes approved agent jobs in authorized directories; supervises processes; persists state. |
-| Coding Agent Adapters | Extensible adapters for Claude Code, Codex, Gemini CLI, and others. |
+## Authoritative Package Manager & Commands
 
-> **Platform:** Windows 10 / Windows 11. **Not** Android, iOS, or macOS. Final distribution is a
-> Windows Installer (`.exe`).
+**npm** (`package-lock.json`) is the sole authoritative package manager.
 
-## Current state (this repository)
+```bash
+npm install --no-audit --no-fund
+npm run typecheck
+npm run build
+npm run lint
+npm run test
+npm run format:check
+```
 
-- **No application code exists yet.** This is the foundation/architecture phase.
-- The repository contains a **generic GitHub engineering kit** under [.github/](.github/) — a
-  domain-neutral governance framework (agents, instructions, runbooks, prompts, profiles). It is
-  preserved untouched; it is not product-specific.
-- This phase produced the **design documentation** under [docs/](docs/) (see below). No implementation,
-  no deployment, no Git commits, no GitHub push.
+To run the development preview repository inspector locally (binds to `127.0.0.1:3000` by default; override only when explicitly needed via `RELAY_PREVIEW_HOST`):
 
-## Documentation index
+```bash
+npm start
+```
 
-| Document | Purpose |
-|---|---|
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Component architecture, module boundaries, system context, execution modes. |
-| [docs/IMPLEMENTATION_ROADMAP.md](docs/IMPLEMENTATION_ROADMAP.md) | Phased implementation plan (Phase 0–10) with exit criteria. |
-| [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md) | Security design: authorization, command policy, prompt-injection defense, secrets, threat model. |
-| [docs/COMPONENT_INTERFACES.md](docs/COMPONENT_INTERFACES.md) | Typed contracts between Desktop, Dashboard, MCP Server, Runtime, and Adapters. |
-| [docs/TASK_LIFECYCLE.md](docs/TASK_LIFECYCLE.md) | Task state machine, acceptance gating, retry/escalation, workflow state, recovery. |
-| [docs/TECHNICAL_DECISIONS.md](docs/TECHNICAL_DECISIONS.md) | Technology selections with trade-offs and documented integration constraints. |
-
-Each doc is self-contained; there is **no duplication** across them — cross-references point to the
-authoritative source.
-
-## Key design facts
-
-- **Single orchestrator.** One Task Orchestration Engine owns all task state. No competing schedulers.
-- **Evidence before completion.** A task reaches `completed` only when acceptance criteria are
-  verifiably satisfied by collected evidence.
-- **Deny-by-default security.** Explicit project-directory authorization, no unrestricted filesystem,
-  no unauthorized shell commands, secret management, prompt-injection protection, approval for
-  high-risk operations.
-- **Two execution modes:** Continuous Project Mode and Task Completion Mode, with bounded retries and
-  escalation. Scope is never expanded without authorization.
-- **No mandatory OpenAI API access.** RELAY orchestrates local agents; ChatGPT is the planner/reviewer
-  when an MCP-connected client is active. RELAY does **not** create or resume ChatGPT conversations
-  (that is not an MCP server capability). See `docs/TECHNICAL_DECISIONS.md` §7.
-
-## Repository layout
+## Repository Layout
 
 ```text
 AUTONOMOUS-PROJECT-RELAY/
-├── README.md
-├── docs/                       # design documentation (this phase)
-├── .github/                    # pre-existing generic engineering kit — preserved
-└── packages/                   # (future) contracts, mcp-server, local-runtime,
-                                #   adapters, dashboard, desktop
+├── package.json                  # npm workspaces root (packages/*, apps/*)
+├── package-lock.json             # authoritative lockfile
+├── tsconfig.base.json            # reusable strict TypeScript configuration
+├── eslint.config.mjs             # ESLint + typescript-eslint
+├── .prettierrc.json              # Prettier configuration
+├── server.js                     # dev preview inspector ONLY (loopback default)
+├── public/index.html             # dev preview UI ONLY
+├── packages/contracts/           # @relay/contracts + 9-tool MCP registry + 10 JSON Schemas
+├── packages/agent-adapters/      # @relay/agent-adapters (Claude, Codex, Gemini adapters + pipeline)
+├── apps/local-runtime/           # @relay/local-runtime (SQLite v2, policy, supervisor, engine, recovery)
+├── apps/mcp-server/              # @relay/mcp-server (9-tool MCP server, stdio + loopback HTTP)
+├── .env.example                  # documented env var names only (no secrets)
+├── docs/                         # architecture, security, audit, Windows compatibility, reports
+└── .github/                      # pre-existing engineering governance kit (preserved)
 ```
 
-## Next step
+## Documentation Index
 
-Implement **Phase 0** of the roadmap: initialize the pnpm + TypeScript workspace and create
-`packages/contracts` with shared type definitions and MCP tool schemas. See
-[docs/IMPLEMENTATION_ROADMAP.md](docs/IMPLEMENTATION_ROADMAP.md).
+| Document | Purpose |
+| --- | --- |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Component architecture, module boundaries, system context, execution modes. |
+| [docs/IMPLEMENTATION_ROADMAP.md](docs/IMPLEMENTATION_ROADMAP.md) | Phased implementation plan (Phase 0–10) with exit criteria. |
+| [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md) | Authorization, command policy, prompt-injection defense, secrets, threat model. |
+| [docs/COMPONENT_INTERFACES.md](docs/COMPONENT_INTERFACES.md) | Typed contracts & canonical 9 MCP tools. |
+| [docs/TASK_LIFECYCLE.md](docs/TASK_LIFECYCLE.md) | Task state machine, completion gating, retry/escalation, recovery. |
+| [docs/TECHNICAL_DECISIONS.md](docs/TECHNICAL_DECISIONS.md) | Technology decisions (`npm`, `node:sqlite`, TypeScript `6.0.3`, trade-offs). |
+| [docs/LOCAL_RUNTIME.md](docs/LOCAL_RUNTIME.md) | Local Runtime Core module guide and API boundaries. |
+| [docs/REPOSITORY_AUDIT.md](docs/REPOSITORY_AUDIT.md) | Mega Prompt 04 security & integrity audit register. |
+| [docs/WINDOWS_COMPATIBILITY.md](docs/WINDOWS_COMPATIBILITY.md) | Honest Linux vs Windows compatibility & verification status matrix. |
+| [docs/PHASE0_REPORT.md](docs/PHASE0_REPORT.md) | Phase 0 completion report. |
+| [docs/PHASE1_REPORT.md](docs/PHASE1_REPORT.md) | Phase 1 completion report. |
+| [docs/MEGA_PROMPT_04_REPORT.md](docs/MEGA_PROMPT_04_REPORT.md) | Phase 1.1 (Mega Prompt 04) hardening report. |
+| [docs/AGENT_ADAPTERS.md](docs/AGENT_ADAPTERS.md) | Phase 2 coding agent adapter layer, registry, and execution pipeline. |
+| [docs/MCP_SERVER.md](docs/MCP_SERVER.md) | Phase 2 operational MCP server tools, transports, and security. |
+| [docs/AGENT_EXECUTION_SECURITY.md](docs/AGENT_EXECUTION_SECURITY.md) | Phase 2 execution security, secret isolation, and completion gate. |
+| [docs/MCP_CONNECTION_GUIDE.md](docs/MCP_CONNECTION_GUIDE.md) | Local stdio / loopback HTTP setup and cloud ChatGPT connectivity limits. |
+| [docs/PHASE2_TEST_RESULTS.md](docs/PHASE2_TEST_RESULTS.md) | Phase 2 test matrix and stdio smoke test results. |
+| [docs/PHASE2_REPORT.md](docs/PHASE2_REPORT.md) | Phase 2 completion report and status labels. |
 
-## Not yet true (do not assume)
+## Not Yet True (Do Not Assume)
 
-- No MCP server is implemented or connected.
-- No ChatGPT integration is verified.
-- No coding agent adapter has run against a real project.
-- No Windows installer exists.
-- No security certification has been performed.
+- Real Claude Code (`claude`), OpenAI Codex (`codex`), and Gemini (`gemini`) CLI invocations are **not verified** on this host because those CLIs are not installed here (fixture-tested only).
+- Cloud ChatGPT cannot connect directly to a `localhost` / `stdio` MCP server without a supported bridge/connector configured separately.
+- No Electron Desktop App, React Web Dashboard, Telegram integration, or Windows installer exists yet.
+- Windows runtime execution, NTFS ACLs, Job Object termination, and DPAPI secret storage are `NOT RUN — WINDOWS ENVIRONMENT REQUIRED`.
+- No external security audit or certification has been performed.
 
-These are design goals; they become true only as phases complete and are verified.
-# AUTONOMOUS-PROJECT-RELAY
