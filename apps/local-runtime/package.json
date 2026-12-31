@@ -17,9 +17,13 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@relay/contracts": "workspace:*"
+    "@relay/contracts": "workspace:*",
+    "better-sqlite3": "^11.0.0",
+    "keytar": "^7.9.0"
   },
   "devDependencies": {
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "@types/node": "^22.0.0",
+    "@types/better-sqlite3": "^7.0.0"
   }
 }

@@ -298,5 +298,4 @@ export function revalidateWorkingDirBeforeSpawn(
   return { realpath: real, valid: true };
 }
 
-// Export a union type for the security layer to consume
-export type { canonicalizePath, verifyNoJunctionEscape, validateWorkingDir, enumerateWindowsVolumes, revalidateWorkingDirBeforeSpawn };
+// Export types only - individual functions are exported separately

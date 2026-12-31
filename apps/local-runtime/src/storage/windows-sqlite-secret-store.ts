@@ -12,9 +12,8 @@
  */
 
 import { Database } from "better-sqlite3";
-import { existSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join, basename, dirname } from "node:path";
-import { app } from "node:app";
 import { createHash } from "node:crypto";
 import type { Database as DBase } from "better-sqlite3";
 
@@ -137,8 +136,8 @@ export async function setSecureSecret(
       // @ts-ignore — dynamic native module
       const keytar = require("keytar");
       await keytar.setPassword(
-        // app.getName() is the app bundle name; on Windows this is the exe name.
-        app.getName(),
+        // "autonomous-project-relay" is the app bundle name; on Windows this is the exe name.
+        "autonomous-project-relay",
         // Service name uniquely identifies the secret within the app.
         `${scope}:${name}`,
         secret
@@ -168,7 +167,7 @@ export async function setSecureSecret(
       // @ts-ignore
       const keytar = require("keytar");
       await keytar.setPassword(
-        app.getName(),
+        "autonomous-project-relay",
         `${scope}:${name}`,
         secret
       );
@@ -220,7 +219,7 @@ export async function setSecureSecret(
     // (Not ideal, but prevents data loss.)
     try {
       const metaFilePath = getMetadataFilePath(scope, name);
-      const existing = existSync(metaFilePath)
+      const existing = existsSync(metaFilePath)
         ? readFileSync(metaFilePath, "utf8")
         : "[]";
       const parsed = JSON.parse(existing);
@@ -325,7 +324,7 @@ export async function getSecureSecret(
     try {
       // @ts-ignore
       const keytar = require("keytar");
-      secret = await keytar.getPassword(app.getName(), `${scope}:${name}`);
+      secret = await keytar.getPassword("autonomous-project-relay", `${scope}:${name}`);
     } catch {
       // DPAPI retrieval failed; fall through to file‑based decryption.
     }
@@ -370,7 +369,7 @@ export async function deleteSecureSecret(
   // Remove file‑based secret if it exists.
   try {
     const encPath = getEncryptedSecretFilePath(scope, name);
-    if (existSync(encPath)) {
+    if (existsSync(encPath)) {
       writeFileSync(encPath, "", "utf8"); // wipe content
       require("node:fs").unlinkSync(encPath);
     }
@@ -382,7 +381,7 @@ export async function deleteSecureSecret(
   // Remove metadata file fallback.
   try {
     const metaPath = getMetadataFilePath(scope, name);
-    if (existSync(metaPath)) {
+    if (existsSync(metaPath)) {
       require("node:fs").unlinkSync(metaPath);
     }
   } catch {}
@@ -422,12 +421,12 @@ function simpleDecrypt(encoded: string): string {
  * Path helpers for the encrypted secret files and metadata.
  */
 function getEncryptedSecretFilePath(scope: SecretScope, name: string): string {
-  const base = app.getPath("roamingAppData");
+  const base = (process.env.APPDATA || process.env.HOMEPATH || process.env.USERPROFILE || process.cwd());
   return join(base, `.relay-${scope}-secrets`, `${name}.enc`);
 }
 
 function getMetadataFilePath(scope: SecretScope, name: string): string {
-  const base = app.getPath("roamingAppData");
+  const base = (process.env.APPDATA || process.env.HOMEPATH || process.env.USERPROFILE || process.cwd());
   return join(base, `.relay-${scope}-secrets-meta`, `${name}.json`);
 }
 
@@ -435,7 +434,7 @@ function getSqliteConnection(): DBase {
   // Lazily open/create the SQLite metadata store.
   // In a real deployment this would be a shared connection pool.
   const dbPath = join(
-    app.getPath("userData"),
+    process.env.APPDATA || process.env.USERPROFILE || process.cwd(),
     "relay-secure-metadata.db"
   );
   const db = new (require("better-sqlite3"))(dbPath);
@@ -454,13 +453,4 @@ function getSqliteConnection(): DBase {
   return db;
 }
 
-// Export everything the security layer needs.
-export type { SecretMetadata, SecretScope, SqLitePermissionMode };
-export {
-  setSecureSecret,
-  getSecureSecret,
-  deleteSecureSecret,
-  applySqliteFilePermissions,
-  SimpleEncrypt,
-  SimpleDecrypt,
-};
+// Note: all types and functions above are already exported inline.

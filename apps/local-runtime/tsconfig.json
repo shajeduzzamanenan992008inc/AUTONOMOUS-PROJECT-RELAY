@@ -3,12 +3,7 @@
   "compilerOptions": {
     "rootDir": "./src",
     "outDir": "./dist",
-    "types": ["node"],
-    "baseUrl": ".",
-    "paths": {
-      "@relay/contracts": ["packages/contracts/dist/src"],
-      "@relay/*": ["packages/*/dist/src", "apps/*/dist/src"]
-    }
+    "types": ["node"]
   },
   "include": ["src/**/*.ts"],
   "exclude": ["node_modules", "dist", "tests"]

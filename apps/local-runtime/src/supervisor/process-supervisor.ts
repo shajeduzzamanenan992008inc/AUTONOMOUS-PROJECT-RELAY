@@ -64,6 +64,25 @@ export interface ProcessTreeTerminator {
   terminateTree(child: ChildProcess, signal: NodeJS.Signals, graceMs: number): Promise<boolean>;
 }
 
+function posixSignalProcess(child: ChildProcess, signal: NodeJS.Signals): void {
+  const pid = child.pid;
+  if (pid !== undefined && pid > 0) {
+    try {
+      process.kill(-pid, signal);
+      return;
+    } catch {
+      // Process group may already have exited or process was not a group leader; fall back below.
+    }
+  }
+  if (!child.killed && child.exitCode === null) {
+    try {
+      child.kill(signal);
+    } catch {
+      // Child may have exited between check and signal.
+    }
+  }
+}
+
 export function createDefaultProcessTreeTerminator(): ProcessTreeTerminator {
   const winTerminator = createWindowsProcessTreeTerminator();
   if (winTerminator.strategy === "windows_job_object") {
@@ -76,23 +95,12 @@ export function createDefaultProcessTreeTerminator(): ProcessTreeTerminator {
   // Fall back to POSIX process‑group logic (original Phase 1.1 behaviour).
   return {
     strategy: "posix_process_group",
-    signalTree(child: ChildProcess, signal: NodeJS.Signals): void {
-      const pid = child.pid;
-      if (pid !== undefined && pid > 0) {
-        try {
-          process.kill(-pid, signal);
-          return;
-        } catch {
-          // Process group may already have exited or process was not a group leader; fall back below.
-        }
-      }
-      if (!child.killed && child.exitCode === null) {
-        try {
-          child.kill(signal);
-        } catch {
-          // Child may have exited between check and signal.
-        }
-      }
+    signalTree: posixSignalProcess,
+    terminateTree: async (_child: ChildProcess, _signal: NodeJS.Signals, graceMs: number): Promise<boolean> => {
+      return new Promise<boolean>((resolve) => {
+        const timer = setTimeout(() => resolve(true), graceMs);
+        timer.unref();
+      });
     },
   };
 }

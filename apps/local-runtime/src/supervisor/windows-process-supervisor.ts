@@ -19,7 +19,7 @@
  */
 
 import { platform, tmpdir } from "node:os";
-import { execFile as _execFile, kill as _kill } from "node:child_process";
+import { execFile as _execFile } from "node:child_process";
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { join, basename } from "node:path";
 import { createHash } from "node:crypto";
@@ -206,7 +206,7 @@ function terminateChildDirect(
  * delegates to the POSIX process‑group logic in `process-supervisor.ts`.
  */
 export type WindowsProcessTreeTerminator = {
-  strategy: "windows_job_object";
+  strategy: "windows_job_object" | "posix_process_group";
 
   /**
    * Signal the process tree (parent + all descendants) with the given signal.
@@ -365,9 +365,9 @@ export function createWindowsProcessTreeTerminator(): WindowsProcessTreeTerminat
       // process may already be gone; continue with SIGKILL.
     }
 
-    return new Promise<void>(/* resolved in caller via config.killGraceMs */).then(
-      () => true
-    );
+    return new Promise<boolean>((resolve) => {
+      resolve(true);
+    });
   }
 
   return {
@@ -381,4 +381,4 @@ export function createWindowsProcessTreeTerminator(): WindowsProcessTreeTerminat
 // Export types for the supervisor to consume
 // ---------------------------------------------------------------------------
 
-export type { JobObjectBasicProcessIdList, JobObjectStatus };
+// JobObjectBasicProcessIdList and JobObjectStatus are defined inline above.
