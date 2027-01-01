@@ -3,16 +3,13 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "workspaces": [
-    "packages/*",
-    "apps/*"
-  ],
   "scripts": {
     "dev": "node server.js",
     "start": "node server.js",
-    "build": "npm run build --workspace=@relay/contracts && npm run build --workspace=@relay/local-runtime && npm run build --workspace=@relay/agent-adapters && npm run build --workspace=@relay/mcp-server",
-    "typecheck": "npm run typecheck --workspace=@relay/contracts && npm run typecheck --workspace=@relay/local-runtime && npm run typecheck --workspace=@relay/agent-adapters && npm run typecheck --workspace=@relay/mcp-server",
-    "test": "npm run test --workspace=@relay/contracts && npm run test --workspace=@relay/local-runtime && npm run test --workspace=@relay/agent-adapters && npm run test --workspace=@relay/mcp-server",
+    "build": "pnpm --filter @relay/contracts run build && pnpm --filter @relay/local-runtime run build && pnpm --filter @relay/agent-adapters run build && pnpm --filter @relay/autonomy run build && pnpm --filter @relay/mcp-server run build && pnpm --filter @relay/dashboard run build",
+    "typecheck": "pnpm --filter @relay/contracts run typecheck && pnpm --filter @relay/local-runtime run typecheck && pnpm --filter @relay/agent-adapters run typecheck && pnpm --filter @relay/autonomy run typecheck && pnpm --filter @relay/mcp-server run typecheck && pnpm --filter @relay/dashboard run typecheck",
+    "test": "pnpm --filter @relay/contracts run test && pnpm --filter @relay/local-runtime run test && pnpm --filter @relay/agent-adapters run test && pnpm --filter @relay/autonomy run test && pnpm --filter @relay/mcp-server run test",
+    "dashboard": "node apps/dashboard/dist/cli.js",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check ."

@@ -214,6 +214,25 @@ importers:
         specifier: ^8.79.0
         version: 8.79.0(eslint@10.17.0)(typescript@6.0.3)
 
+  apps/dashboard:
+    dependencies:
+      '@relay/agent-adapters':
+        specifier: workspace:*
+        version: link:../../packages/agent-adapters
+      '@relay/autonomy':
+        specifier: workspace:*
+        version: link:../../packages/autonomy
+      '@relay/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@relay/local-runtime':
+        specifier: workspace:*
+        version: link:../local-runtime
+    devDependencies:
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.8
+
   apps/local-runtime:
     dependencies:
       '@relay/contracts':
@@ -267,6 +286,25 @@ importers:
         specifier: workspace:*
         version: link:../../apps/local-runtime
     devDependencies:
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@types/node@22.20.8)(vite@8.4.6(@types/node@22.20.8))
+
+  packages/autonomy:
+    dependencies:
+      '@relay/agent-adapters':
+        specifier: workspace:*
+        version: link:../agent-adapters
+      '@relay/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@relay/local-runtime':
+        specifier: workspace:*
+        version: link:../../apps/local-runtime
+    devDependencies:
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.8
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@22.20.8)(vite@8.4.6(@types/node@22.20.8))

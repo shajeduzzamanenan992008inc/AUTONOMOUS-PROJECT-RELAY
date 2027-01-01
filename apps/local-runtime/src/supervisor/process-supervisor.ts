@@ -13,6 +13,7 @@ import {
   type PolicyEvaluationResult,
 } from "../policy/command-policy.js";
 import { createWindowsProcessTreeTerminator, type WindowsProcessTreeTerminator } from "./windows-process-supervisor.js";
+import { isProcessAlive } from "../recovery/recovery-service.js";
 
 export type ProcessSessionStatus =
   "starting" | "running" | "completed" | "failed" | "timed_out" | "terminated" | "interrupted";
@@ -56,7 +57,7 @@ export interface ProcessExecutionOutcome {
   injectionWarning: boolean;
 }
 
-export type ProcessTreeTerminatorStrategy = "windows_job_object" | "posix_process_group";
+export type ProcessTreeTerminatorStrategy = "windows_taskkill" | "posix_process_group";
 
 export interface ProcessTreeTerminator {
   strategy: ProcessTreeTerminatorStrategy;
@@ -83,25 +84,74 @@ function posixSignalProcess(child: ChildProcess, signal: NodeJS.Signals): void {
   }
 }
 
+/**
+ * Wait for a child process (and its process group on POSIX) to fully exit.
+ * Returns true only when the process has actually terminated (exitCode/signalCode set).
+ * Returns false if still alive after the total wait budget.
+ */
+async function posixTerminateTree(
+  child: ChildProcess,
+  signal: NodeJS.Signals,
+  graceMs: number,
+): Promise<boolean> {
+  const pid = child.pid;
+  if (pid === undefined || pid <= 0) {
+    return false;
+  }
+
+  // 1. Send signal to the entire process group (since spawn uses detached:true, child is group leader).
+  try {
+    process.kill(-pid, signal);
+  } catch {
+    // Group may already be gone; fall through to check child directly.
+  }
+
+  // 2. Poll for child exit up to graceMs.
+  const deadline = Date.now() + graceMs;
+  while (Date.now() < deadline) {
+    // Node sets exitCode (number) or signalCode (string) when child has exited.
+    if (child.exitCode !== null || child.signalCode !== null) {
+      return true;
+    }
+    // Small yield to allow event loop to process 'exit'/'close' handlers.
+    await new Promise((r) => setTimeout(r, 25));
+  }
+
+  // 3. Grace period elapsed: force-kill the entire process group with SIGKILL.
+  try {
+    process.kill(-pid, "SIGKILL");
+  } catch {
+    // Group already gone; check child directly.
+  }
+
+  // 4. Wait a bounded additional period for forced termination to take effect.
+  const forceDeadline = Date.now() + Math.min(graceMs, 2000);
+  while (Date.now() < forceDeadline) {
+    if (child.exitCode !== null || child.signalCode !== null) {
+      return true;
+    }
+    await new Promise((r) => setTimeout(r, 25));
+  }
+
+  // 5. Final verification: process still alive -> report failure.
+  // Note: isProcessAlive uses kill(pid, 0) which may race; rely on child.exitCode/signalCode.
+  return child.exitCode !== null || child.signalCode !== null;
+}
+
 export function createDefaultProcessTreeTerminator(): ProcessTreeTerminator {
   const winTerminator = createWindowsProcessTreeTerminator();
-  if (winTerminator.strategy === "windows_job_object") {
+  if (winTerminator.strategy === "windows_taskkill") {
     return {
-      strategy: "windows_job_object",
+      strategy: "windows_taskkill",
       signalTree: winTerminator.signalTree,
       terminateTree: winTerminator.terminateTree,
     };
   }
-  // Fall back to POSIX process‑group logic (original Phase 1.1 behaviour).
+  // Fall back to POSIX process‑group logic with real verification.
   return {
     strategy: "posix_process_group",
     signalTree: posixSignalProcess,
-    terminateTree: async (_child: ChildProcess, _signal: NodeJS.Signals, graceMs: number): Promise<boolean> => {
-      return new Promise<boolean>((resolve) => {
-        const timer = setTimeout(() => resolve(true), graceMs);
-        timer.unref();
-      });
-    },
+    terminateTree: posixTerminateTree,
   };
 }
 
@@ -665,24 +715,49 @@ export class ProcessSupervisor {
     entry.terminatedBySupervisor = true;
     this.signalChild(entry.child, "SIGTERM");
 
+    // Wait for the session to finish (handled by execute()'s finish() when the process exits).
+    // Escalate to SIGKILL after the grace period, then verify actual termination.
+    // Bounded so a missing 'close' event cannot hang the caller indefinitely.
     await new Promise<void>((resolve) => {
+      const maxWaitMs = this.config.killGraceMs + 5_000;
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        clearInterval(check);
+        clearTimeout(escalate);
+        clearTimeout(hardStop);
+        resolve();
+      };
       const check = setInterval(() => {
         if (!this.activeByTask.has(taskId)) {
-          clearInterval(check);
-          clearTimeout(escalate);
-          resolve();
+          done();
         }
       }, 25);
       check.unref();
 
       const escalate = setTimeout(() => {
         this.signalChild(entry.child, "SIGKILL");
-        clearInterval(check);
-        resolve();
       }, this.config.killGraceMs);
       escalate.unref();
+
+      const hardStop = setTimeout(done, maxWaitMs);
+      hardStop.unref();
     });
 
+    // Verify actual process exit rather than reporting success because a timer elapsed.
+    const child = entry.child;
+    const pid = child.pid;
+    if (pid !== undefined && pid > 0) {
+      const deadline = Date.now() + Math.min(this.config.killGraceMs, 5000);
+      while (Date.now() < deadline) {
+        if (!isProcessAlive(pid)) {
+          return true;
+        }
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      return !isProcessAlive(pid);
+    }
     return true;
   }
 
@@ -756,25 +831,30 @@ export class ProcessSupervisor {
       errorMessage?: string;
     },
   ): void {
-    this.database.db
-      .prepare(
-        `UPDATE agent_execution_sessions
-         SET status = ?, exit_code = ?, signal = ?, finished_at = ?, duration_ms = ?,
-             stdout_bytes = ?, stderr_bytes = ?, truncated = ?, error_message = ?
-         WHERE id = ?`,
-      )
-      .run(
-        outcome.status,
-        outcome.exitCode,
-        outcome.signal,
-        outcome.finishedAt,
-        outcome.durationMs,
-        outcome.stdoutBytes,
-        outcome.stderrBytes,
-        outcome.truncated ? 1 : 0,
-        outcome.errorMessage ?? null,
-        sessionId,
-      );
+    try {
+      this.database.db
+        .prepare(
+          `UPDATE agent_execution_sessions
+           SET status = ?, exit_code = ?, signal = ?, finished_at = ?, duration_ms = ?,
+               stdout_bytes = ?, stderr_bytes = ?, truncated = ?, error_message = ?
+           WHERE id = ?`,
+        )
+        .run(
+          outcome.status,
+          outcome.exitCode,
+          outcome.signal,
+          outcome.finishedAt,
+          outcome.durationMs,
+          outcome.stdoutBytes,
+          outcome.stderrBytes,
+          outcome.truncated ? 1 : 0,
+          outcome.errorMessage ?? null,
+          sessionId,
+        );
+    } catch {
+      // DB may have been closed during shutdown; do not crash. The session state
+      // is already recorded in memory and will be persisted if the DB re-opens.
+    }
   }
 }
 

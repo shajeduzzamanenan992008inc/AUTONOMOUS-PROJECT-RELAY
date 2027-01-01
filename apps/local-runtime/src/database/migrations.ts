@@ -205,4 +205,110 @@ export const MIGRATIONS: readonly Migration[] = [
       WHERE status IN ('starting', 'running');
     `,
   },
+  {
+    version: 3,
+    name: "autonomy_intelligence_notifications",
+    sql: `
+      CREATE TABLE IF NOT EXISTS requirements (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        description TEXT NOT NULL,
+        category TEXT NOT NULL DEFAULT 'general',
+        priority INTEGER NOT NULL DEFAULT 3,
+        scope TEXT NOT NULL DEFAULT 'project',
+        weight REAL NOT NULL DEFAULT 1,
+        dependencies_json TEXT NOT NULL DEFAULT '[]',
+        acceptance_criteria_json TEXT NOT NULL DEFAULT '[]',
+        implementation_status TEXT NOT NULL DEFAULT 'NOT_STARTED',
+        verification_status TEXT NOT NULL DEFAULT 'NOT_STARTED',
+        evidence_refs_json TEXT NOT NULL DEFAULT '[]',
+        last_review_json TEXT,
+        task_ids_json TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE RESTRICT
+      );
+
+      CREATE TABLE IF NOT EXISTS prompt_versions (
+        id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL,
+        project_id TEXT NOT NULL,
+        version INTEGER NOT NULL,
+        content TEXT NOT NULL,
+        content_hash TEXT NOT NULL,
+        generator TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE (task_id, version),
+        FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE,
+        FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE RESTRICT
+      );
+
+      CREATE TABLE IF NOT EXISTS review_decisions (
+        id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL,
+        project_id TEXT NOT NULL,
+        requirement_id TEXT,
+        reviewer TEXT NOT NULL CHECK (reviewer IN ('local_evidence', 'mcp_client', 'user')),
+        outcome TEXT NOT NULL CHECK (outcome IN ('PASS', 'FAIL', 'PARTIALLY_PASS', 'BLOCKED', 'NEEDS_APPROVAL')),
+        rationale TEXT NOT NULL,
+        evidence_hash TEXT,
+        criteria_json TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE,
+        FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE RESTRICT,
+        FOREIGN KEY (requirement_id) REFERENCES requirements(id) ON DELETE SET NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS orchestrator_state (
+        project_id TEXT PRIMARY KEY,
+        workflow_id TEXT,
+        mode TEXT NOT NULL CHECK (mode IN ('continuous_project', 'task_completion')),
+        phase TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN (
+          'idle', 'needs_clarification', 'running', 'paused', 'awaiting_approval',
+          'blocked', 'completed', 'cancelled', 'limit_reached'
+        )),
+        instruction TEXT NOT NULL,
+        active_task_id TEXT,
+        plan_json TEXT NOT NULL DEFAULT '[]',
+        checkpoint_json TEXT NOT NULL DEFAULT '{}',
+        iterations INTEGER NOT NULL DEFAULT 0,
+        last_error TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE RESTRICT,
+        FOREIGN KEY (workflow_id) REFERENCES workflows(id) ON DELETE SET NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS notification_settings (
+        setting_key TEXT PRIMARY KEY,
+        value_json TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS notification_deliveries (
+        id TEXT PRIMARY KEY,
+        event_key TEXT NOT NULL,
+        channel TEXT NOT NULL CHECK (channel IN ('desktop', 'sound', 'telegram')),
+        event_type TEXT NOT NULL,
+        project_id TEXT,
+        task_id TEXT,
+        status TEXT NOT NULL CHECK (status IN ('pending', 'delivered', 'failed', 'skipped')),
+        attempts INTEGER NOT NULL DEFAULT 1,
+        payload_json TEXT NOT NULL DEFAULT '{}',
+        last_error TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (event_key, channel)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_requirements_project ON requirements(project_id, verification_status);
+      CREATE INDEX IF NOT EXISTS idx_prompt_versions_task ON prompt_versions(task_id, version);
+      CREATE INDEX IF NOT EXISTS idx_review_decisions_task ON review_decisions(task_id, created_at);
+      CREATE INDEX IF NOT EXISTS idx_review_decisions_project ON review_decisions(project_id, outcome);
+      CREATE INDEX IF NOT EXISTS idx_notification_deliveries_event ON notification_deliveries(event_key, channel);
+      CREATE INDEX IF NOT EXISTS idx_notification_deliveries_status ON notification_deliveries(status, created_at);
+    `,
+  },
 ];

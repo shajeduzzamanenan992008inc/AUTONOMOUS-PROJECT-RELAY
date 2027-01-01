@@ -19,6 +19,28 @@ function makeTempDir(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
+/**
+ * Some Windows accounts cannot create symbolic links without SeCreateSymbolicLinkPrivilege
+ * (admin or Developer Mode). Probes the capability once and caches the result so
+ * symlink-dependent security tests can skip with an explicit message instead of
+ * reporting a false failure (or worse, a false pass).
+ */
+let symlinkCapability: boolean | undefined;
+function canCreateSymlinks(): boolean {
+  if (symlinkCapability === undefined) {
+    const probeDir = makeTempDir("relay-symlink-probe-");
+    try {
+      fs.symlinkSync(path.join(probeDir, "target"), path.join(probeDir, "link"));
+      symlinkCapability = true;
+    } catch {
+      symlinkCapability = false;
+    } finally {
+      fs.rmSync(probeDir, { recursive: true, force: true });
+    }
+  }
+  return symlinkCapability;
+}
+
 describe("Local Runtime Core (Phase 1)", () => {
   let tempRoot: string;
   let projectDir: string;
@@ -81,8 +103,8 @@ describe("Local Runtime Core (Phase 1)", () => {
   });
 
   describe("SQLite database & migrations", () => {
-    it("initializes schema v2, runs migrations idempotently, and passes integrity checks", () => {
-      expect(runtime.database.getSchemaVersion()).toBe(2);
+    it("initializes schema v3, runs migrations idempotently, and passes integrity checks", () => {
+      expect(runtime.database.getSchemaVersion()).toBe(3);
       expect(runtime.database.migrate()).toEqual([]);
       expect(runtime.database.integrityCheck()).toEqual({ ok: true, messages: ["ok"] });
       expect(runtime.database.foreignKeyCheck()).toEqual([]);
@@ -185,7 +207,7 @@ describe("Local Runtime Core (Phase 1)", () => {
       ).toBe(false);
     });
 
-    it("rejects symlink escape outside authorized directory", () => {
+    it.skipIf(!canCreateSymlinks())("rejects symlink escape outside authorized directory", () => {
       const project = runtime.authorization.registerProject({
         path: projectDir,
         allowedOps: ["read", "write", "exec"],
@@ -768,7 +790,7 @@ describe("Local Runtime Core (Phase 1)", () => {
       expect(untrustedDir.reasons.join(" ")).toMatch(/trusted/i);
     });
 
-    it("SEC-003: rejects UNC, device, drive-relative paths, and broken symlinks", () => {
+    it.skipIf(!canCreateSymlinks())("SEC-003: rejects UNC, device, drive-relative paths, and broken symlinks", () => {
       const project = runtime.authorization.registerProject({
         path: projectDir,
         allowedOps: ["read", "write", "exec"],

@@ -32,6 +32,8 @@ export default tseslint.config(
       "apps/local-runtime/src/**/*.ts",
       "packages/agent-adapters/src/**/*.ts",
       "apps/mcp-server/src/**/*.ts",
+      "packages/autonomy/src/**/*.ts",
+      "apps/dashboard/src/**/*.ts",
     ],
     languageOptions: {
       ecmaVersion: 2022,
@@ -50,6 +52,7 @@ export default tseslint.config(
       "apps/local-runtime/tests/**/*.ts",
       "packages/agent-adapters/tests/**/*.ts",
       "apps/mcp-server/tests/**/*.ts",
+      "packages/autonomy/tests/**/*.ts",
     ],
     languageOptions: {
       ecmaVersion: 2022,

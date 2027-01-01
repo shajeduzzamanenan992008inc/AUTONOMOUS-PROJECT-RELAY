@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Autonomous Project Relay — Web Dashboard</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0f1115;
+        --panel: #171a21;
+        --border: #2a2f3a;
+        --text: #e6e9ef;
+        --muted: #9aa3b2;
+        --accent: #4f8cff;
+        --ok: #2ecc71;
+        --warn: #f1c40f;
+        --bad: #e74c3c;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        font-size: 14px;
+      }
+      header {
+        display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
+        padding: 14px 20px; border-bottom: 1px solid var(--border); background: var(--panel);
+      }
+      header h1 { font-size: 16px; margin: 0; flex: 1; }
+      input, select, textarea, button {
+        background: #10131a; color: var(--text); border: 1px solid var(--border);
+        border-radius: 6px; padding: 6px 8px; font: inherit;
+      }
+      button { cursor: pointer; background: #1d2433; }
+      button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+      button.danger { background: #3a1d1d; border-color: #6b2b2b; }
+      main { padding: 16px 20px; display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); }
+      section { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px; min-width: 0; }
+      section h2 { font-size: 14px; margin: 0 0 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+      table { width: 100%; border-collapse: collapse; }
+      th, td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--border); vertical-align: top; word-break: break-word; }
+      th { color: var(--muted); font-weight: 500; }
+      .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0; }
+      .muted { color: var(--muted); }
+      .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; border: 1px solid var(--border); }
+      .pill.ok { border-color: var(--ok); color: var(--ok); }
+      .pill.warn { border-color: var(--warn); color: var(--warn); }
+      .pill.bad { border-color: var(--bad); color: var(--bad); }
+      .bar { height: 10px; background: #10131a; border-radius: 6px; overflow: hidden; border: 1px solid var(--border); }
+      .bar > div { height: 100%; background: var(--ok); }
+      pre { white-space: pre-wrap; word-break: break-word; background: #10131a; padding: 8px; border-radius: 6px; max-height: 260px; overflow: auto; border: 1px solid var(--border); }
+      #status { margin-left: auto; }
+      .hidden { display: none; }
+      .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+      .grid2 label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+      .full { grid-column: 1 / -1; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>PROJECT RELAY — Web Dashboard</h1>
+      <input id="token" type="password" placeholder="Access token" style="width: 220px" />
+      <button class="primary" id="connect">Connect</button>
+      <button id="refresh">Refresh</button>
+      <span id="status" class="muted">Not connected</span>
+    </header>
+
+    <main>
+      <section>
+        <h2>Runtime Overview</h2>
+        <div id="overview" class="muted">Connect with the runtime access token to load state.</div>
+      </section>
+
+      <section>
+        <h2>Projects</h2>
+        <table>
+          <thead><tr><th>ID</th><th>Name</th><th>Status</th><th>Path</th></tr></thead>
+          <tbody id="projects"></tbody>
+        </table>
+        <h2 style="margin-top: 12px">Authorize Project</h2>
+        <div class="grid2">
+          <label>Path<input id="authPath" placeholder="D:\Projects\MyApp" /></label>
+          <label>Display name<input id="authName" placeholder="MyApp" /></label>
+          <label>Allowed ops<input id="authOps" value="read,write,exec" /></label>
+          <label>Consent<select id="authConsent"><option value="yes">Confirmed</option><option value="no">Not confirmed</option></select></label>
+        </div>
+        <div class="row"><button class="primary" id="authorize">Authorize</button></div>
+      </section>
+
+      <section>
+        <h2>Autonomous Orchestrator</h2>
+        <div class="grid2">
+          <label class="full">Project ID<input id="orchProject" placeholder="project_..." /></label>
+          <label class="full">Instruction<textarea id="orchInstruction" rows="2" placeholder="Complete the entire project"></textarea></label>
+          <label>Working directory<input id="orchDir" placeholder="D:\Projects\MyApp" /></label>
+          <label>Mode<select id="orchMode"><option value="">Auto-detect</option><option value="continuous_project">Continuous Project</option><option value="task_completion">Task Completion</option></select></label>
+          <label>Max iterations<input id="orchMax" type="number" value="50" /></label>
+        </div>
+        <div class="row">
+          <button class="primary" id="orchStart">Start</button>
+          <button id="orchPause">Pause</button>
+          <button id="orchResume">Resume</button>
+          <button class="danger" id="orchCancel">Cancel</button>
+        </div>
+        <div id="orchState" class="muted">No orchestrator state loaded.</div>
+      </section>
+
+      <section>
+        <h2>Tasks</h2>
+        <table>
+          <thead><tr><th>ID</th><th>Title</th><th>Status</th><th>Attempts</th></tr></thead>
+          <tbody id="tasks"></tbody>
+        </table>
+        <div id="taskDetail"></div>
+      </section>
+
+      <section>
+        <h2>Verified Progress &amp; Requirements</h2>
+        <div class="row">
+          <span>Project</span><input id="reqProject" placeholder="project_..." />
+          <button id="loadProgress">Load progress</button>
+        </div>
+        <div id="progressSummary" class="muted">No progress loaded.</div>
+        <table>
+          <thead><tr><th>ID</th><th>Title</th><th>Priority</th><th>Implementation</th><th>Verification</th><th>Weight</th></tr></thead>
+          <tbody id="requirements"></tbody>
+        </table>
+        <h2 style="margin-top: 12px">Add Requirement</h2>
+        <div class="grid2">
+          <label>Title<input id="reqTitle" /></label>
+          <label>Weight<input id="reqWeight" type="number" step="0.5" value="1" /></label>
+          <label>Priority (1-5)<input id="reqPriority" type="number" min="1" max="5" value="3" /></label>
+          <label>Dependencies (comma separated ids)<input id="reqDeps" /></label>
+        </div>
+        <div class="row"><button id="addRequirement">Add requirement</button></div>
+      </section>
+
+      <section>
+        <h2>Approval Center &amp; Pending Reviews</h2>
+        <div id="pendingReviews" class="muted">No pending reviews loaded.</div>
+        <h2 style="margin-top: 12px">Submit External Review</h2>
+        <div class="grid2">
+          <label>Task ID<input id="reviewTask" placeholder="task_..." /></label>
+          <label>Outcome<select id="reviewOutcome"><option>PASS</option><option>FAIL</option><option>PARTIALLY_PASS</option><option>BLOCKED</option><option>NEEDS_APPROVAL</option></select></label>
+          <label class="full">Rationale<textarea id="reviewRationale" rows="2"></textarea></label>
+        </div>
+        <div class="row"><button class="primary" id="submitReview">Submit review</button></div>
+        <div id="reviewResult" class="muted"></div>
+      </section>
+
+      <section>
+        <h2>Notification Settings</h2>
+        <div class="grid2">
+          <label>Desktop notifications<select id="nDesktop"><option value="true">ON</option><option value="false">OFF</option></select></label>
+          <label>Desktop sound<select id="nSound"><option value="true">ON</option><option value="false">OFF</option></select></label>
+          <label>Sound volume (0-1)<input id="nVolume" type="number" min="0" max="1" step="0.1" value="0.7" /></label>
+          <label>Telegram notifications<select id="nTelegram"><option value="false">OFF</option><option value="true">ON</option></select></label>
+          <label>Telegram chat ID<input id="nChat" /></label>
+        </div>
+        <div class="row">
+          <button class="primary" id="saveNotifications">Save settings</button>
+          <button id="testNotification">Send test</button>
+          <button id="retryNotifications">Retry failed</button>
+        </div>
+        <div id="notificationResult" class="muted"></div>
+        <table>
+          <thead><tr><th>Event</th><th>Channel</th><th>Status</th><th>Attempts</th></tr></thead>
+          <tbody id="deliveries"></tbody>
+        </table>
+      </section>
+
+      <section>
+        <h2>Agents</h2>
+        <table>
+          <thead><tr><th>ID</th><th>Name</th><th>Status</th><th>Binary</th></tr></thead>
+          <tbody id="agents"></tbody>
+        </table>
+        <h2 style="margin-top: 12px">Recent Events</h2>
+        <pre id="events"></pre>
+      </section>
+    </main>
+
+    <script>
+      const state = { token: localStorage.getItem("relayToken") || "", overview: null };
+      const $ = (id) => document.getElementById(id);
+
+      function esc(value) {
+        return String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+      }
+
+      async function api(path, options = {}) {
+        const res = await fetch(path, {
+          method: options.method || "GET",
+          headers: {
+            authorization: "Bearer " + state.token,
+            ...(options.body ? { "content-type": "application/json" } : {}),
+          },
+          ...(options.body ? { body: JSON.stringify(options.body) } : {}),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || "HTTP " + res.status);
+        return data;
+      }
+
+      function setStatus(text, cls) {
+        $("status").textContent = text;
+        $("status").className = cls || "muted";
+      }
+
+      async function loadOverview() {
+        const data = await api("/api/overview");
+        state.overview = data;
+        $("overview").innerHTML =
+          '<p><span class="pill ' + (data.runtimeState === "RUNTIME_READY" ? "ok" : "bad") + '">' + esc(data.runtimeState) + "</span> " +
+          '<span class="muted">schema v' + esc(data.schemaVersion) + " · projects " + data.projects.length +
+          " · pending reviews " + esc(data.pendingReviewCount) + "</span></p>";
+        $("projects").innerHTML = data.projects.map((p) =>
+          "<tr><td>" + esc(p.id) + "</td><td>" + esc(p.displayName) + '</td><td><span class="pill ' +
+          (p.status === "active" ? "ok" : "bad") + '">' + esc(p.status) + "</span></td><td>" + esc(p.realpath) + "</td></tr>"
+        ).join("") || '<tr><td colspan="4" class="muted">No authorized projects.</td></tr>';
+        $("agents").innerHTML = (data.agents || []).map((a) =>
+          "<tr><td>" + esc(a.id) + "</td><td>" + esc(a.displayName) + '</td><td><span class="pill ' +
+          (a.status === "probed" ? "ok" : "warn") + '">' + esc(a.status) + "</span></td><td>" + esc(a.binaryPath) + "</td></tr>"
+        ).join("") || '<tr><td colspan="4" class="muted">No agents registered.</td></tr>';
+
+        const tasks = await api("/api/tasks" + (state.projectFilter ? "?projectId=" + encodeURIComponent(state.projectFilter) : ""));
+        $("tasks").innerHTML = tasks.tasks.map((t) =>
+          '<tr data-task="' + esc(t.id) + '" style="cursor:pointer"><td>' + esc(t.id) + "</td><td>" + esc(t.title) +
+          '</td><td><span class="pill ' + (t.status === "completed" ? "ok" : t.status === "failed" ? "bad" : "warn") +
+          '">' + esc(t.status) + "</span></td><td>" + esc(t.attemptCount) + "</td></tr>"
+        ).join("") || '<tr><td colspan="4" class="muted">No tasks yet.</td></tr>';
+        document.querySelectorAll("[data-task]").forEach((row) => {
+          row.addEventListener("click", () => loadTaskDetail(row.getAttribute("data-task")));
+        });
+      }
+
+      async function loadTaskDetail(taskId) {
+        try {
+          const d = await api("/api/tasks/" + encodeURIComponent(taskId));
+          const t = d.task;
+          let html = "<h3>" + esc(t.title) + "</h3>";
+          html += '<div class="row"><span class="pill">' + esc(t.status) + '</span><span class="pill">' + esc(t.riskLevel) + "</span></div>";
+          if (t.status === "awaiting_approval") {
+            html += '<div class="row"><button class="primary" data-approve="' + esc(t.id) + '">Approve</button><button class="danger" data-deny="' + esc(t.id) + '">Deny</button></div>';
+          }
+          if (d.evidence) {
+            html += "<p class=\"muted\">Evidence: " + esc(d.evidence.logId) + " · hash " + esc(d.evidence.contentHash.slice(0, 16)) + "… · files: " + esc(d.evidence.filesChanged.join(", ") || "none") + "</p>";
+            if (d.evidence.testResults) html += "<p>Tests: passed " + esc(d.evidence.testResults.passed) + " / failed " + esc(d.evidence.testResults.failed) + " / total " + esc(d.evidence.testResults.total) + "</p>";
+            if (d.evidence.diff) html += "<pre>" + esc(d.evidence.diff.unified.slice(0, 6000)) + "</pre>";
+            html += "<pre>" + esc(d.evidence.stdoutSanitized.slice(0, 4000)) + "</pre>";
+          } else {
+            html += '<p class="muted">No evidence recorded yet.</p>';
+          }
+          if (d.reviews.length) html += "<h3>Reviews</h3>" + d.reviews.map((r) => "<p><b>" + esc(r.reviewer) + "</b> → " + esc(r.outcome) + "<br><span class=\"muted\">" + esc(r.rationale) + "</span></p>").join("");
+          if (d.prompts.length) html += "<h3>Prompts</h3><p class=\"muted\">" + d.prompts.map((p) => "v" + esc(p.version)).join(", ") + "</p>";
+          $("taskDetail").innerHTML = html;
+          document.querySelectorAll("[data-approve]").forEach((b) => b.addEventListener("click", async () => { await api("/api/tasks/" + b.getAttribute("data-approve") + "/approve", { method: "POST", body: {} }); await loadOverview(); await loadTaskDetail(taskId); }));
+          document.querySelectorAll("[data-deny]").forEach((b) => b.addEventListener("click", async () => { await api("/api/tasks/" + b.getAttribute("data-deny") + "/deny", { method: "POST", body: {} }); await loadOverview(); await loadTaskDetail(taskId); }));
+        } catch (err) {
+          $("taskDetail").textContent = "Task detail failed: " + err.message;
+        }
+      }
+
+      async function loadProgress() {
+        const projectId = $("reqProject").value.trim();
+        if (!projectId) return;
+        const d = await api("/api/requirements?projectId=" + encodeURIComponent(projectId));
+        const p = d.progress;
+        $("progressSummary").innerHTML =
+          '<div class="row"><b>Verified ' + esc(p.verifiedPercent) + '%</b><span class="muted">implemented ' + esc(p.implementedPercent) + "%</span></div>" +
+          '<div class="bar"><div style="width:' + Math.min(100, Number(p.verifiedPercent)) + '%"></div></div>' +
+          '<p class="muted">' + esc(p.explanation) + "</p>";
+        $("requirements").innerHTML = p.requirements.map((r) =>
+          "<tr><td>" + esc(r.id.slice(0, 18)) + "…</td><td>" + esc(r.title) + "</td><td>" + esc(r.priority) +
+          '</td><td><span class="pill">' + esc(r.implementationStatus) + '</span></td><td><span class="pill ' +
+          (r.verificationStatus === "VERIFIED" ? "ok" : r.verificationStatus === "BLOCKED" || r.verificationStatus === "FAILED" ? "bad" : "warn") +
+          '">' + esc(r.verificationStatus) + "</span></td><td>" + esc(r.weight) + "</td></tr>"
+        ).join("") || '<tr><td colspan="6" class="muted">No requirements registered.</td></tr>';
+      }
+
+      async function loadReviews() {
+        const projectId = $("reqProject").value.trim();
+        const d = await api("/api/reviews/pending" + (projectId ? "?projectId=" + encodeURIComponent(projectId) : ""));
+        $("pendingReviews").innerHTML = d.pending.length
+          ? "<table><thead><tr><th>Task</th><th>Title</th><th>Local review</th><th>Evidence</th></tr></thead><tbody>" +
+            d.pending.map((r) => "<tr><td>" + esc(r.taskId) + "</td><td>" + esc(r.title) + "</td><td>" + esc(r.localReviewOutcome || "-") + "</td><td>" + (r.evidenceHash ? esc(r.evidenceHash.slice(0, 12)) + "…" : "none") + "</td></tr>").join("") +
+            "</tbody></table>"
+          : '<p class="muted">No completed task is awaiting external review.</p>';
+      }
+
+      async function loadNotifications() {
+        const d = await api("/api/notifications/settings");
+        const s = d.settings;
+        $("nDesktop").value = String(s.desktopEnabled);
+        $("nSound").value = String(s.soundEnabled);
+        $("nVolume").value = s.soundVolume;
+        $("nTelegram").value = String(s.telegramEnabled);
+        $("nChat").value = s.telegramChatId || "";
+        const dl = await api("/api/notifications/deliveries");
+        $("deliveries").innerHTML = dl.deliveries.slice(0, 20).map((x) =>
+          "<tr><td>" + esc(x.eventKey) + "</td><td>" + esc(x.channel) + '</td><td><span class="pill ' +
+          (x.status === "delivered" ? "ok" : "bad") + '">' + esc(x.status) + "</span></td><td>" + esc(x.attempts) + "</td></tr>"
+        ).join("") || '<tr><td colspan="4" class="muted">No notification deliveries yet.</td></tr>';
+      }
+
+      async function refreshAll() {
+        if (!state.token) return;
+        try {
+          setStatus("Connected", "pill ok");
+          await loadOverview();
+          await loadReviews();
+          await loadNotifications();
+          const projectId = $("reqProject").value.trim();
+          if (projectId) await loadProgress();
+        } catch (err) {
+          setStatus("Error: " + err.message, "pill bad");
+        }
+      }
+
+      $("connect").addEventListener("click", async () => {
+        state.token = $("token").value.trim();
+        localStorage.setItem("relayToken", state.token);
+        await refreshAll();
+      });
+      $("refresh").addEventListener("click", refreshAll);
+
+      $("authorize").addEventListener("click", async () => {
+        try {
+          const ops = $("authOps").value.split(",").map((s) => s.trim()).filter(Boolean);
+          await api("/api/projects/authorize", { method: "POST", body: { path: $("authPath").value.trim(), displayName: $("authName").value.trim(), allowedOps: ops, consentConfirmed: $("authConsent").value === "yes" } });
+          await loadOverview();
+        } catch (err) { alert(err.message); }
+      });
+
+      function orchestratorBody() {
+        const mode = $("orchMode").value;
+        return { projectId: $("orchProject").value.trim(), instruction: $("orchInstruction").value.trim(), workingDir: $("orchDir").value.trim(), maxIterations: Number($("orchMax").value) || 50, ...(mode ? { mode } : {}) };
+      }
+      $("orchStart").addEventListener("click", async () => {
+        try {
+          const d = await api("/api/orchestrator/start", { method: "POST", body: orchestratorBody() });
+          $("orchState").textContent = JSON.stringify(d.state, null, 2);
+          await loadOverview();
+        } catch (err) { $("orchState").textContent = "Start failed: " + err.message; }
+      });
+      for (const action of ["pause", "resume", "cancel"]) {
+        $("orch" + action[0].toUpperCase() + action.slice(1)).addEventListener("click", async () => {
+          try {
+            const projectId = $("orchProject").value.trim();
+            const d = await api("/api/orchestrator/" + encodeURIComponent(projectId) + "/" + action, { method: "POST", body: {} });
+            $("orchState").textContent = JSON.stringify(d.state, null, 2);
+          } catch (err) { $("orchState").textContent = action + " failed: " + err.message; }
+        });
+      }
+
+      $("loadProgress").addEventListener("click", async () => { try { await loadProgress(); await loadReviews(); } catch (err) { $("progressSummary").textContent = err.message; } });
+      $("addRequirement").addEventListener("click", async () => {
+        try {
+          const projectId = $("reqProject").value.trim();
+          const deps = $("reqDeps").value.split(",").map((s) => s.trim()).filter(Boolean);
+          await api("/api/requirements", { method: "POST", body: { projectId, title: $("reqTitle").value.trim(), weight: Number($("reqWeight").value) || 1, priority: Number($("reqPriority").value) || 3, dependencies: deps } });
+          $("reqTitle").value = "";
+          await loadProgress();
+        } catch (err) { alert(err.message); }
+      });
+
+      $("submitReview").addEventListener("click", async () => {
+        try {
+          const taskId = $("reviewTask").value.trim();
+          const d = await api("/api/tasks/" + encodeURIComponent(taskId) + "/review", { method: "POST", body: { outcome: $("reviewOutcome").value, rationale: $("reviewRationale").value, reviewer: "mcp_client" } });
+          $("reviewResult").textContent = "Review stored: " + d.review.outcome + " by " + d.review.reviewer;
+          await loadReviews();
+        } catch (err) { $("reviewResult").textContent = "Review failed: " + err.message; }
+      });
+
+      $("saveNotifications").addEventListener("click", async () => {
+        try {
+          await api("/api/notifications/settings", { method: "PUT", body: {
+            desktopEnabled: $("nDesktop").value === "true",
+            soundEnabled: $("nSound").value === "true",
+            soundVolume: Number($("nVolume").value),
+            telegramEnabled: $("nTelegram").value === "true",
+            telegramChatId: $("nChat").value.trim() || null,
+          }});
+          $("notificationResult").textContent = "Settings saved.";
+          await loadNotifications();
+        } catch (err) { $("notificationResult").textContent = err.message; }
+      });
+      $("testNotification").addEventListener("click", async () => {
+        try {
+          const d = await api("/api/notifications/test", { method: "POST", body: {} });
+          $("notificationResult").textContent = "Test sent: " + d.deliveries.map((x) => x.channel + "=" + x.status).join(", ");
+          await loadNotifications();
+        } catch (err) { $("notificationResult").textContent = err.message; }
+      });
+      $("retryNotifications").addEventListener("click", async () => {
+        try {
+          const d = await api("/api/notifications/retry", { method: "POST", body: {} });
+          $("notificationResult").textContent = "Retried: " + JSON.stringify(d);
+          await loadNotifications();
+        } catch (err) { $("notificationResult").textContent = err.message; }
+      });
+
+      if (state.token) {
+        $("token").value = state.token;
+        refreshAll();
+      }
+    </script>
+  </body>
+</html>

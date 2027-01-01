@@ -16,8 +16,9 @@
 | Dev Preview Inspector (`server.js`, `public/index.html`) | Local loopback-only repository schema/doc/validator inspector (`127.0.0.1:3000`) | Implemented for dev preview only (**NOT** production runtime, MCP server, or dashboard) |
 | Coding Agent Adapters (`packages/agent-adapters`) | `@relay/agent-adapters` — `AgentRegistry`, `TaskExecutionPipeline`, and real CLI adapters (`claude-code`, `codex`, `gemini-cli`) | Implemented & fixture-tested (Phase 2); real CLIs not installed on this Linux host |
 | RELAY MCP Server (`apps/mcp-server`) | `@relay/mcp-server` — Operational MCP server exposing all 9 canonical tools via `stdio` (default) or loopback-only HTTP | Implemented & tested (Phase 2) |
-| Windows Desktop App (Electron) | Project authorization UI, approvals, live monitoring, settings | Not started (Phase 3+) |
-| Web Dashboard (React) | Project overview, task/agent status, reports, logs/history | Not started (Phase 3+) |
+| Autonomy & Intelligence (`packages/autonomy`) | `@relay/autonomy` — mode detection, requirement registry, dependency graph, weighted verified progress, independent review, autonomous orchestrator, notifications, loopback API | Implemented & tested (unit + integration with fake adapter/transports); see `docs/PROJECT_PLAN_IMPLEMENTATION_REPORT.md` |
+| Web Dashboard & Local API (`apps/dashboard`) | `@relay/dashboard` — loopback-only authenticated API + vanilla HTML dashboard | API tested (auth, origin, endpoints); dashboard HTML served but not visually verified |
+| Windows Desktop App | Native Electron shell | Not implemented; delivered as a Windows launcher script (`apps/desktop/RelayDesktop.ps1`, not executed in tests) for the dashboard |
 | Windows Installer (`.exe`) | Windows 10 / 11 desktop packaging | Not started |
 
 > **Target Platform:** Windows 10 / Windows 11 Desktop Application + Web Dashboard. **NOT** Android, iOS, or macOS.
@@ -54,7 +55,10 @@ AUTONOMOUS-PROJECT-RELAY/
 ├── public/index.html             # dev preview UI ONLY
 ├── packages/contracts/           # @relay/contracts + 9-tool MCP registry + 10 JSON Schemas
 ├── packages/agent-adapters/      # @relay/agent-adapters (Claude, Codex, Gemini adapters + pipeline)
-├── apps/local-runtime/           # @relay/local-runtime (SQLite v2, policy, supervisor, engine, recovery)
+├── apps/local-runtime/           # @relay/local-runtime (SQLite v3, policy, supervisor, engine, recovery)
+├── packages/autonomy/            # @relay/autonomy (mode detection, requirements, review, orchestrator, notifications, API)
+├── apps/dashboard/               # @relay/dashboard (local API + web dashboard CLI)
+├── apps/desktop/                 # Windows launcher script for the dashboard
 ├── apps/mcp-server/              # @relay/mcp-server (9-tool MCP server, stdio + loopback HTTP)
 ├── .env.example                  # documented env var names only (no secrets)
 ├── docs/                         # architecture, security, audit, Windows compatibility, reports
@@ -83,12 +87,14 @@ AUTONOMOUS-PROJECT-RELAY/
 | [docs/MCP_CONNECTION_GUIDE.md](docs/MCP_CONNECTION_GUIDE.md) | Local stdio / loopback HTTP setup and cloud ChatGPT connectivity limits. |
 | [docs/PHASE2_TEST_RESULTS.md](docs/PHASE2_TEST_RESULTS.md) | Phase 2 test matrix and stdio smoke test results. |
 | [docs/PHASE2_REPORT.md](docs/PHASE2_REPORT.md) | Phase 2 completion report and status labels. |
+| [docs/PROJECT_PLAN_IMPLEMENTATION_REPORT.md](docs/PROJECT_PLAN_IMPLEMENTATION_REPORT.md) | Status of the `Plan/Project Plan.md` implementation: done, verified, and still open. |
 
 ## Not Yet True (Do Not Assume)
 
 - Real Claude Code (`claude`), OpenAI Codex (`codex`), and Gemini (`gemini`) CLI invocations are **not verified** on this host because those CLIs are not installed here (fixture-tested only).
 - Cloud ChatGPT cannot connect directly to a `localhost` / `stdio` MCP server without a supported bridge/connector configured separately.
-- No Electron Desktop App, React Web Dashboard, Telegram integration, or Windows installer exists yet.
+- No Electron Desktop App or Windows installer exists yet. The dashboard is a loopback-only local web UI (not React), and the desktop surface is a launcher script.
+- Windows toast/sound transports, Telegram live delivery, real coding-agent CLIs, and a real ChatGPT MCP session are not verified on this host.
 - Windows runtime execution, NTFS ACLs, Job Object termination, and DPAPI secret storage are `NOT RUN — WINDOWS ENVIRONMENT REQUIRED`.
 - No external security audit or certification has been performed.
 
