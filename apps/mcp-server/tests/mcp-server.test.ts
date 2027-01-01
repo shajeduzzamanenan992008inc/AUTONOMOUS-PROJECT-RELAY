@@ -319,6 +319,25 @@ describe("@relay/mcp-server", () => {
     await expect(
       startLoopbackHttpServer({
         createServer: () => createRelayMcpServer({ runtime, registry, pipeline }),
+        host: "127.0.0.1",
+        port: 0,
+        httpsCertPath: "missing-cert.pem",
+      }),
+    ).rejects.toThrow(/Both RELAY_HTTPS_CERT_PATH and RELAY_HTTPS_KEY_PATH/);
+
+    await expect(
+      startLoopbackHttpServer({
+        createServer: () => createRelayMcpServer({ runtime, registry, pipeline }),
+        host: "127.0.0.1",
+        port: 0,
+        httpsCertPath: "missing-cert.pem",
+        httpsKeyPath: "missing-key.pem",
+      }),
+    ).rejects.toThrow(/Unable to read the Relay HTTPS certificate or key/);
+
+    await expect(
+      startLoopbackHttpServer({
+        createServer: () => createRelayMcpServer({ runtime, registry, pipeline }),
         host: "0.0.0.0",
         port: 0,
       }),

@@ -77,9 +77,11 @@ async function main(): Promise<void> {
       host: config.mcpHost,
       port: config.mcpPort,
       authToken: config.authToken,
+      ...(config.httpsCertPath ? { httpsCertPath: config.httpsCertPath } : {}),
+      ...(config.httpsKeyPath ? { httpsKeyPath: config.httpsKeyPath } : {}),
     });
     process.stderr.write(
-      `[relay-mcp-server] Listening on http://${handle.host}:${handle.port}/mcp (loopback only)\n`,
+      `[relay-mcp-server] Listening on ${config.httpsCertPath && config.httpsKeyPath ? "https" : "http"}://${handle.host}:${handle.port}/mcp (loopback only)\n`,
     );
 
     const stopHttp = () => {

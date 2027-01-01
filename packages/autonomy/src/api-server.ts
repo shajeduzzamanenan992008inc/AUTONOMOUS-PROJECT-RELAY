@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
+import https from "node:https";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { TaskMode, TaskStatus, type AgentId, type ProjectId, type TaskId } from "@relay/contracts";
@@ -33,10 +34,13 @@ export interface RelayApiServerOptions {
   authToken?: string;
   maxBodyBytes?: number;
   dashboardHtmlPath?: string;
+  /** Optional PEM certificate and private key for loopback HTTPS transport. */
+  httpsCertPath?: string;
+  httpsKeyPath?: string;
 }
 
 export interface RelayApiServerHandle {
-  server: http.Server;
+  server: http.Server | https.Server;
   host: string;
   port: number;
   token: string;
@@ -164,6 +168,9 @@ export async function startRelayApiServer(
   const token = options.authToken ?? crypto.randomBytes(24).toString("hex");
   const maxBodyBytes = options.maxBodyBytes ?? 1_048_576;
   const dashboardPath = options.dashboardHtmlPath ?? DEFAULT_DASHBOARD_PATH;
+  if (Boolean(options.httpsCertPath) !== Boolean(options.httpsKeyPath)) {
+    throw new Error("Both httpsCertPath and httpsKeyPath are required for HTTPS");
+  }
   const {
     runtime,
     registry,
@@ -175,7 +182,7 @@ export async function startRelayApiServer(
     notifications,
   } = options;
 
-  const server = http.createServer(async (req, res) => {
+  const requestHandler = async (req: IncomingMessage, res: ServerResponse) => {
     try {
       if (!isOriginAllowed(req.headers.origin)) {
         sendJson(res, 403, { error: "Cross-origin requests are forbidden" });
@@ -192,6 +199,7 @@ export async function startRelayApiServer(
           schemaVersion: runtime.database.getSchemaVersion(),
           runtimeState: runtime.getLifecycleState(),
         });
+
         return;
       }
 
@@ -1189,7 +1197,25 @@ export async function startRelayApiServer(
       }
       sendJson(res, status, { error: safe, code: codeName });
     }
-  });
+  };
+
+  let server: http.Server | https.Server;
+  if (options.httpsCertPath && options.httpsKeyPath) {
+    let cert: Buffer;
+    let key: Buffer;
+    try {
+      cert = fs.readFileSync(options.httpsCertPath);
+      key = fs.readFileSync(options.httpsKeyPath);
+    } catch (err) {
+      throw new Error(
+        `Unable to read the Relay HTTPS certificate or key: ${err instanceof Error ? err.message : "unknown error"}`,
+        { cause: err },
+      );
+    }
+    server = https.createServer({ cert, key, minVersion: "TLSv1.2" }, requestHandler);
+  } else {
+    server = http.createServer(requestHandler);
+  }
 
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
@@ -1204,7 +1230,7 @@ export async function startRelayApiServer(
     host,
     port: boundPort,
     token,
-    baseUrl: `http://${host}:${boundPort}`,
+    baseUrl: `${options.httpsCertPath && options.httpsKeyPath ? "https" : "http"}://${host}:${boundPort}`,
     close: async () => {
       await new Promise<void>((resolve, reject) => {
         server.close((err) => (err ? reject(err) : resolve()));

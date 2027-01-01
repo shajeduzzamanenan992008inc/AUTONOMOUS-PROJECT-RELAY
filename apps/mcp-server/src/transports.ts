@@ -1,5 +1,7 @@
 import crypto from "node:crypto";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
+import https from "node:https";
+import fs from "node:fs";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
@@ -55,10 +57,13 @@ export interface LoopbackHttpServerOptions {
   authToken?: string;
   /** Maximum JSON request body size in bytes (default 1 MiB). */
   maxBodyBytes?: number;
+  /** Optional PEM certificate and private key. Supplying only one is rejected. */
+  httpsCertPath?: string;
+  httpsKeyPath?: string;
 }
 
 export interface ActiveLoopbackHttpHandle {
-  server: http.Server;
+  server: http.Server | https.Server;
   host: string;
   port: number;
   close(): Promise<void>;
@@ -145,7 +150,11 @@ export async function startLoopbackHttpServer(
   }
   const maxBodyBytes = options.maxBodyBytes ?? 1_048_576;
 
-  const httpServer = http.createServer(async (req, res) => {
+  if (Boolean(options.httpsCertPath) !== Boolean(options.httpsKeyPath)) {
+    throw new Error("Both RELAY_HTTPS_CERT_PATH and RELAY_HTTPS_KEY_PATH are required for HTTPS");
+  }
+
+  const requestHandler = async (req: IncomingMessage, res: ServerResponse) => {
     const urlPath = (req.url ?? "/").split("?")[0];
 
     if (!isOriginAllowed(req.headers.origin)) {
@@ -196,7 +205,25 @@ export async function startLoopbackHttpServer(
         sendJson(res, 500, { error: "MCP request failed" });
       }
     }
-  });
+  };
+
+  let httpServer: http.Server | https.Server;
+  if (options.httpsCertPath && options.httpsKeyPath) {
+    let cert: Buffer;
+    let key: Buffer;
+    try {
+      cert = fs.readFileSync(options.httpsCertPath);
+      key = fs.readFileSync(options.httpsKeyPath);
+    } catch (err) {
+      throw new Error(
+        `Unable to read the Relay HTTPS certificate or key: ${err instanceof Error ? err.message : "unknown error"}`,
+        { cause: err },
+      );
+    }
+    httpServer = https.createServer({ cert, key, minVersion: "TLSv1.2" }, requestHandler);
+  } else {
+    httpServer = http.createServer(requestHandler);
+  }
 
   await new Promise<void>((resolve, reject) => {
     httpServer.once("error", reject);

@@ -15,6 +15,9 @@ export interface McpServerConfig {
   mcpPort: number;
   /** Optional Bearer token required for local HTTP transport requests. */
   authToken?: string;
+  /** Optional PEM certificate and private key for loopback HTTPS transport. */
+  httpsCertPath?: string;
+  httpsKeyPath?: string;
   /** Maximum sanitized stdout/stderr/diff bytes returned by MCP tools (default: 262_144). */
   maxOutputBytes: number;
   /** Optional CLI binary path overrides (absolute paths only). */
@@ -56,6 +59,12 @@ export function loadMcpServerConfigFromEnv(
     env.RELAY_MCP_TOKEN && env.RELAY_MCP_TOKEN.trim().length > 0
       ? env.RELAY_MCP_TOKEN.trim()
       : undefined;
+  const httpsCertPath = env.RELAY_HTTPS_CERT_PATH?.trim()
+    ? path.resolve(env.RELAY_HTTPS_CERT_PATH.trim())
+    : undefined;
+  const httpsKeyPath = env.RELAY_HTTPS_KEY_PATH?.trim()
+    ? path.resolve(env.RELAY_HTTPS_KEY_PATH.trim())
+    : undefined;
 
   return {
     dbPath,
@@ -64,6 +73,8 @@ export function loadMcpServerConfigFromEnv(
     mcpHost,
     mcpPort,
     ...(authToken ? { authToken } : {}),
+    ...(httpsCertPath ? { httpsCertPath } : {}),
+    ...(httpsKeyPath ? { httpsKeyPath } : {}),
     maxOutputBytes: 262_144,
     ...(env.RELAY_CLAUDE_BIN?.trim() ? { claudeExecutablePath: env.RELAY_CLAUDE_BIN.trim() } : {}),
     ...(env.RELAY_CODEX_BIN?.trim() ? { codexExecutablePath: env.RELAY_CODEX_BIN.trim() } : {}),

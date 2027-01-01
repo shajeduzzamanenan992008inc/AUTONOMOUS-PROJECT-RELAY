@@ -78,6 +78,7 @@ AUTONOMOUS-PROJECT-RELAY/
 | [docs/LOCAL_RUNTIME.md](docs/LOCAL_RUNTIME.md) | Local Runtime Core module guide and API boundaries. |
 | [docs/REPOSITORY_AUDIT.md](docs/REPOSITORY_AUDIT.md) | Mega Prompt 04 security & integrity audit register. |
 | [docs/WINDOWS_COMPATIBILITY.md](docs/WINDOWS_COMPATIBILITY.md) | Honest Linux vs Windows compatibility & verification status matrix. |
+| [docs/HTTPS_TLS_CONFIGURATION.md](docs/HTTPS_TLS_CONFIGURATION.md) | Optional loopback HTTPS/TLS setup for Dashboard and MCP HTTP transports. |
 | [docs/PHASE0_REPORT.md](docs/PHASE0_REPORT.md) | Phase 0 completion report. |
 | [docs/PHASE1_REPORT.md](docs/PHASE1_REPORT.md) | Phase 1 completion report. |
 | [docs/MEGA_PROMPT_04_REPORT.md](docs/MEGA_PROMPT_04_REPORT.md) | Phase 1.1 (Mega Prompt 04) hardening report. |

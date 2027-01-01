@@ -627,6 +627,27 @@ describe("@relay/autonomy", () => {
         startRelayApiServer({ runtime, host: "0.0.0.0", port: 0, authToken: "t" }),
       ).rejects.toThrow(/non-loopback/i);
 
+      await expect(
+        startRelayApiServer({
+          runtime,
+          host: "127.0.0.1",
+          port: 0,
+          authToken: "t",
+          httpsCertPath: "missing-cert.pem",
+        }),
+      ).rejects.toThrow(/Both httpsCertPath and httpsKeyPath/);
+
+      await expect(
+        startRelayApiServer({
+          runtime,
+          host: "127.0.0.1",
+          port: 0,
+          authToken: "t",
+          httpsCertPath: "missing-cert.pem",
+          httpsKeyPath: "missing-key.pem",
+        }),
+      ).rejects.toThrow(/Unable to read the Relay HTTPS certificate or key/);
+
       const handle = await startRelayApiServer({
         runtime,
         registry,

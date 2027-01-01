@@ -90,6 +90,12 @@ export async function createRelayDashboard(options: RelayDashboardOptions = {}) 
     notifications,
     host: options.host ?? env.RELAY_API_HOST ?? "127.0.0.1",
     port: options.port ?? (env.RELAY_API_PORT ? Number.parseInt(env.RELAY_API_PORT, 10) : 3200),
+    ...(env.RELAY_HTTPS_CERT_PATH?.trim()
+      ? { httpsCertPath: path.resolve(env.RELAY_HTTPS_CERT_PATH.trim()) }
+      : {}),
+    ...(env.RELAY_HTTPS_KEY_PATH?.trim()
+      ? { httpsKeyPath: path.resolve(env.RELAY_HTTPS_KEY_PATH.trim()) }
+      : {}),
     ...((options.authToken ?? env.RELAY_API_TOKEN)
       ? { authToken: options.authToken ?? env.RELAY_API_TOKEN }
       : {}),
