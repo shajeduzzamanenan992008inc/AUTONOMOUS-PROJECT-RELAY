@@ -129,8 +129,8 @@ describe("Local Runtime Core (Phase 1)", () => {
   });
 
   describe("SQLite database & migrations", () => {
-    it("initializes schema v4, runs migrations idempotently, and passes integrity checks", () => {
-      expect(runtime.database.getSchemaVersion()).toBe(4);
+    it("initializes schema v6, runs migrations idempotently, and passes integrity checks", () => {
+      expect(runtime.database.getSchemaVersion()).toBe(6);
       expect(runtime.database.migrate()).toEqual([]);
       expect(runtime.database.integrityCheck()).toEqual({ ok: true, messages: ["ok"] });
       expect(runtime.database.foreignKeyCheck()).toEqual([]);
@@ -189,6 +189,18 @@ describe("Local Runtime Core (Phase 1)", () => {
       runtime.authorization.revokeProject(project.id, "user");
       const checkAfterRevoke = runtime.authorization.verifyAccess(project.id, projectDir, "read");
       expect(checkAfterRevoke.authorized).toBe(false);
+
+      const suspended = runtime.authorization.suspendProject(project.id, "user");
+      expect(suspended.status).toBe("suspended");
+      expect(runtime.authorization.verifyAccess(project.id, projectDir, "read").authorized).toBe(
+        false,
+      );
+
+      const activated = runtime.authorization.activateProject(project.id, "user");
+      expect(activated.status).toBe("active");
+      expect(runtime.authorization.verifyAccess(project.id, projectDir, "read").authorized).toBe(
+        true,
+      );
     });
 
     it("rejects sibling prefix bypass, traversal, unauthorized paths, and runtime directory", () => {
@@ -783,6 +795,328 @@ describe("Local Runtime Core (Phase 1)", () => {
       });
       expect(disabled.allowed).toBe(false);
       if (!disabled.allowed) expect(disabled.code).toBe("BINDING_DISABLED");
+    });
+
+    it("preserves immutable prompt envelopes and real delivery acknowledgement lifecycle", async () => {
+      const project = runtime.authorization.registerProject({
+        path: projectDir,
+        allowedOps: ["read", "write", "exec"],
+        consentConfirmed: true,
+      });
+      const connection = runtime.routing.createConnection({
+        name: "Prompt integrity",
+        transport: "stdio",
+        authMode: "mcp_profile",
+      });
+      const connectionId = String(connection.connection_id);
+      const binding = runtime.routing.createBinding({
+        projectId: project.id,
+        chatConnectionId: connectionId,
+        agentId: "agent_fake",
+        routingPolicy: "exclusive",
+      });
+      const task = runtime.engine.createTask(
+        {
+          projectId: project.id,
+          agentId: "agent_fake" as Parameters<typeof runtime.engine.createTask>[0]["agentId"],
+          mode: TaskMode.TaskCompletion,
+          title: "Prompt integrity task",
+          description: "Test prompt delivery",
+          workingDir: projectDir,
+          dependsOn: [],
+          acceptanceCriteria: [],
+          riskLevel: TaskRiskLevel.Read,
+          retryPolicy: { maxRetries: 0, backoffMs: 100, backoffFactor: 1 },
+          descriptionSanitized: true,
+        },
+        { actor: "user", autoQueue: true },
+      );
+
+      runtime.routing.recordPromptEnvelope({
+        promptId: "prompt_integrity_1",
+        promptVersion: "1",
+        contentHash: "sha256:abc",
+        projectId: project.id,
+        chatConnectionId: connectionId,
+        agentId: "agent_fake",
+        bindingId: String(binding.binding_id),
+        taskId: task.id,
+        executionId: "execution_integrity_1",
+        validationResult: "allowed",
+      });
+
+      const initial = runtime.database.db
+        .prepare(`SELECT state,attempts FROM prompt_delivery_attempts WHERE prompt_id=?`)
+        .get("prompt_integrity_1") as { state: string; attempts: number };
+      expect(initial).toEqual({ state: "queued", attempts: 1 });
+
+      runtime.routing.recordPromptEnvelope({
+        promptId: "prompt_integrity_1",
+        promptVersion: "1",
+        contentHash: "sha256:abc",
+        projectId: project.id,
+        chatConnectionId: connectionId,
+        agentId: "agent_fake",
+        bindingId: String(binding.binding_id),
+        taskId: task.id,
+        executionId: "execution_integrity_1",
+        validationResult: "allowed",
+      });
+      const identicalAttempts = runtime.database.db
+        .prepare(`SELECT COUNT(*) AS count FROM prompt_delivery_attempts WHERE prompt_id=?`)
+        .get("prompt_integrity_1") as { count: number };
+      expect(identicalAttempts.count).toBe(1);
+
+      expect(() =>
+        runtime.routing.recordPromptEnvelope({
+          promptId: "prompt_integrity_1",
+          promptVersion: "2",
+          contentHash: "sha256:def",
+          projectId: project.id,
+          chatConnectionId: connectionId,
+          agentId: "agent_fake",
+          bindingId: String(binding.binding_id),
+          taskId: task.id,
+          executionId: "execution_integrity_1",
+          validationResult: "allowed",
+        }),
+      ).toThrow(/immutable/i);
+
+      runtime.routing.beginPromptDelivery("prompt_integrity_1");
+      const dispatching = runtime.database.db
+        .prepare(`SELECT state,dispatch_started_at FROM prompt_delivery_attempts WHERE prompt_id=?`)
+        .get("prompt_integrity_1") as { state: string; dispatch_started_at: string };
+      expect(dispatching.state).toBe("dispatching");
+      expect(dispatching.dispatch_started_at).toBeTruthy();
+
+      const delivered = runtime.routing.completePromptDelivery("prompt_integrity_1", {
+        dispatched: true,
+        acknowledged: true,
+        acknowledgmentId: "session_ack_1",
+        acknowledgmentHash: "sha256:ack",
+      });
+      expect(delivered.state).toBe("delivered");
+      expect(delivered.acknowledgment_id).toBe("session_ack_1");
+
+      const retryResult = await runtime.routing.retryPromptDelivery("prompt_integrity_1");
+      expect(retryResult.state).toBe("delivered");
+    });
+
+    it("tracks failed retries, retry limits, and concurrent retry guards", async () => {
+      const project = runtime.authorization.registerProject({
+        path: projectDir,
+        allowedOps: ["read", "write", "exec"],
+        consentConfirmed: true,
+      });
+      const connection = runtime.routing.createConnection({
+        name: "Retry integrity",
+        transport: "stdio",
+        authMode: "mcp_profile",
+      });
+      const connectionId = String(connection.connection_id);
+      const binding = runtime.routing.createBinding({
+        projectId: project.id,
+        chatConnectionId: connectionId,
+        agentId: "agent_fake",
+        routingPolicy: "exclusive",
+      });
+      const task = runtime.engine.createTask(
+        {
+          projectId: project.id,
+          agentId: "agent_fake" as Parameters<typeof runtime.engine.createTask>[0]["agentId"],
+          mode: TaskMode.TaskCompletion,
+          title: "Retry integrity task",
+          description: "Test retry history",
+          workingDir: projectDir,
+          dependsOn: [],
+          acceptanceCriteria: [],
+          riskLevel: TaskRiskLevel.Read,
+          retryPolicy: { maxRetries: 0, backoffMs: 100, backoffFactor: 1 },
+          descriptionSanitized: true,
+        },
+        { actor: "user", autoQueue: true },
+      );
+
+      runtime.routing.recordPromptEnvelope({
+        promptId: "prompt_retry_1",
+        promptVersion: "1",
+        contentHash: "sha256:retry",
+        projectId: project.id,
+        chatConnectionId: connectionId,
+        agentId: "agent_fake",
+        bindingId: String(binding.binding_id),
+        taskId: task.id,
+        executionId: "execution_retry_1",
+        validationResult: "allowed",
+      });
+      runtime.routing.beginPromptDelivery("prompt_retry_1");
+      runtime.routing.completePromptDelivery("prompt_retry_1", {
+        dispatched: false,
+        acknowledged: false,
+        sanitizedError: "Transport timeout",
+      });
+
+      await expect(runtime.routing.retryPromptDelivery("prompt_retry_1")).rejects.toThrow(
+        /retry backoff/i,
+      );
+
+      runtime.database.db
+        .prepare(`UPDATE prompt_delivery_attempts SET backoff_until_at=NULL WHERE prompt_id=?`)
+        .run("prompt_retry_1");
+      await expect(runtime.routing.retryPromptDelivery("prompt_retry_1")).rejects.toThrow(
+        /No authorized transport dispatcher/,
+      );
+
+      const failedAttempt = runtime.database.db
+        .prepare(
+          `SELECT state,attempts FROM prompt_delivery_attempts WHERE prompt_id=? ORDER BY created_at DESC LIMIT 1`,
+        )
+        .get("prompt_retry_1") as { state: string; attempts: number };
+      expect(failedAttempt).toEqual({ state: "failed", attempts: 2 });
+
+      runtime.database.db
+        .prepare(`UPDATE prompt_delivery_attempts SET backoff_until_at=NULL WHERE prompt_id=?`)
+        .run("prompt_retry_1");
+      const successfulRetry = await runtime.routing.retryPromptDelivery(
+        "prompt_retry_1",
+        async () => ({
+          dispatched: true,
+          acknowledged: true,
+          acknowledgmentId: "session_retry_ack",
+          acknowledgmentHash: "sha256:retry_ack",
+        }),
+      );
+      expect(successfulRetry.state).toBe("delivered");
+
+      const historyCount = runtime.database.db
+        .prepare(`SELECT COUNT(*) AS count FROM prompt_delivery_attempts WHERE prompt_id=?`)
+        .get("prompt_retry_1") as { count: number };
+      expect(historyCount.count).toBeGreaterThanOrEqual(3);
+
+      runtime.routing.recordPromptEnvelope({
+        promptId: "prompt_retry_limit",
+        promptVersion: "1",
+        contentHash: "sha256:limit",
+        projectId: project.id,
+        chatConnectionId: connectionId,
+        agentId: "agent_fake",
+        bindingId: String(binding.binding_id),
+        taskId: task.id,
+        executionId: "execution_retry_limit",
+        validationResult: "allowed",
+      });
+      runtime.routing.beginPromptDelivery("prompt_retry_limit");
+      runtime.routing.completePromptDelivery("prompt_retry_limit", {
+        dispatched: false,
+        acknowledged: false,
+        sanitizedError: "Failed",
+      });
+      runtime.database.db
+        .prepare(
+          `UPDATE prompt_delivery_attempts SET attempts=5,backoff_until_at=NULL WHERE prompt_id=?`,
+        )
+        .run("prompt_retry_limit");
+      await expect(runtime.routing.retryPromptDelivery("prompt_retry_limit")).rejects.toThrow(
+        /retry limit reached/i,
+      );
+
+      runtime.routing.recordPromptEnvelope({
+        promptId: "prompt_concurrency",
+        promptVersion: "1",
+        contentHash: "sha256:concurrent",
+        projectId: project.id,
+        chatConnectionId: connectionId,
+        agentId: "agent_fake",
+        bindingId: String(binding.binding_id),
+        taskId: task.id,
+        executionId: "execution_concurrency",
+        validationResult: "allowed",
+      });
+      const firstRetry = runtime.routing.retryPromptDelivery(
+        "prompt_concurrency",
+        async () =>
+          await new Promise((resolve) => {
+            setTimeout(
+              () =>
+                resolve({
+                  dispatched: true,
+                  acknowledged: true,
+                  acknowledgmentId: "concurrent_ack",
+                }),
+              50,
+            );
+          }),
+      );
+      await expect(runtime.routing.retryPromptDelivery("prompt_concurrency")).rejects.toThrow(
+        /pending|dispatching|not retryable/i,
+      );
+      await firstRetry;
+    });
+
+    it("reconciles a crash during prompt dispatch without acknowledging delivery", () => {
+      const project = runtime.authorization.registerProject({
+        path: projectDir,
+        allowedOps: ["read", "write", "exec"],
+        consentConfirmed: true,
+      });
+      const connection = runtime.routing.createConnection({
+        name: "Crash delivery",
+        transport: "stdio",
+        authMode: "mcp_profile",
+      });
+      const connectionId = String(connection.connection_id);
+      const binding = runtime.routing.createBinding({
+        projectId: project.id,
+        chatConnectionId: connectionId,
+        agentId: "agent_fake",
+        routingPolicy: "exclusive",
+      });
+      const task = runtime.engine.createTask(
+        {
+          projectId: project.id,
+          agentId: "agent_fake" as Parameters<typeof runtime.engine.createTask>[0]["agentId"],
+          mode: TaskMode.TaskCompletion,
+          title: "Crash delivery task",
+          description: "Test interrupted delivery",
+          workingDir: projectDir,
+          dependsOn: [],
+          acceptanceCriteria: [],
+          riskLevel: TaskRiskLevel.Read,
+          retryPolicy: { maxRetries: 0, backoffMs: 100, backoffFactor: 1 },
+          descriptionSanitized: true,
+        },
+        { actor: "user", autoQueue: true },
+      );
+      runtime.routing.recordPromptEnvelope({
+        promptId: "prompt_crash",
+        promptVersion: "1",
+        contentHash: "sha256:crash",
+        projectId: project.id,
+        chatConnectionId: connectionId,
+        agentId: "agent_fake",
+        bindingId: String(binding.binding_id),
+        taskId: task.id,
+        executionId: "execution_crash",
+        validationResult: "allowed",
+      });
+      runtime.routing.beginPromptDelivery("prompt_crash");
+
+      runtime.recovery.recover({ force: true });
+      const recovered = runtime.database.db
+        .prepare(
+          `SELECT state,acknowledged_at,acknowledgment_id,sanitized_error
+                  FROM prompt_delivery_attempts WHERE prompt_id=?`,
+        )
+        .get("prompt_crash") as {
+        state: string;
+        acknowledged_at: string | null;
+        acknowledgment_id: string | null;
+        sanitized_error: string | null;
+      };
+      expect(recovered.state).toBe("failed");
+      expect(recovered.acknowledged_at).toBeNull();
+      expect(recovered.acknowledgment_id).toBeNull();
+      expect(recovered.sanitized_error).toContain("acknowledgement unknown");
     });
   });
 

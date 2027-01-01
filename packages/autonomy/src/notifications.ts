@@ -111,6 +111,7 @@ function runPowerShell(script: string, timeoutMs = 10_000): Promise<TransportOut
       const child = spawn(
         "powershell.exe",
         [
+          "-STA",
           "-NoProfile",
           "-NonInteractive",
           "-ExecutionPolicy",
@@ -224,6 +225,15 @@ export interface NotificationServiceOptions {
   soundPlayer?: SoundPlayer;
   telegramSender?: TelegramSender;
   getTelegramBotToken?: () => string | undefined;
+  telegramCredentialStore?: {
+    setSecret(
+      scope: "runtime",
+      name: string,
+      secret: string,
+    ): Promise<{ windowsDpapiProtected?: boolean }>;
+    getSecret(scope: "runtime", name: string): Promise<string | null>;
+    deleteSecret(scope: "runtime", name: string): Promise<boolean>;
+  };
   env?: Readonly<Record<string, string | undefined>>;
 }
 
@@ -238,6 +248,7 @@ export class NotificationService {
   private readonly soundPlayer: SoundPlayer;
   private readonly telegramSender: TelegramSender;
   private readonly getBotToken: () => string | undefined;
+  private readonly telegramCredentialStore?: NotificationServiceOptions["telegramCredentialStore"];
   private unsubscribe?: () => void;
 
   constructor(runtime: LocalRuntime, options: NotificationServiceOptions = {}) {
@@ -245,6 +256,7 @@ export class NotificationService {
     this.desktopNotifier = options.desktopNotifier ?? createWindowsDesktopNotifier();
     this.soundPlayer = options.soundPlayer ?? createWindowsSoundPlayer();
     this.telegramSender = options.telegramSender ?? createTelegramSender();
+    this.telegramCredentialStore = options.telegramCredentialStore;
     const env = options.env ?? process.env;
     this.getBotToken =
       options.getTelegramBotToken ?? (() => env.RELAY_TELEGRAM_BOT_TOKEN?.trim() || undefined);
@@ -314,6 +326,114 @@ export class NotificationService {
     return next;
   }
 
+  private async getTelegramCredentials(): Promise<{ botToken?: string; chatId?: string }> {
+    let botToken: string | undefined;
+    let chatId: string | undefined;
+    if (this.telegramCredentialStore) {
+      botToken =
+        (await this.telegramCredentialStore
+          .getSecret("runtime", "telegram-bot-token")
+          .catch(() => null)) ?? undefined;
+      chatId =
+        (await this.telegramCredentialStore
+          .getSecret("runtime", "telegram-chat-id")
+          .catch(() => null)) ?? undefined;
+    }
+    if (!botToken) {
+      botToken = this.getBotToken();
+    }
+    if (!chatId) {
+      chatId = this.getSettings().telegramChatId ?? this.getBotTokenChatFallback();
+    }
+    return {
+      ...(botToken ? { botToken } : {}),
+      ...(chatId ? { chatId } : {}),
+    };
+  }
+
+  public async getTelegramStatus(): Promise<{
+    configured: boolean;
+    chatIdMasked: string | null;
+  }> {
+    const credentials = await this.getTelegramCredentials();
+    const chatId = credentials.chatId ?? null;
+    const chatIdMasked = chatId ? (chatId.length <= 4 ? "****" : `****${chatId.slice(-4)}`) : null;
+    return { configured: Boolean(credentials.botToken && chatId), chatIdMasked };
+  }
+
+  public async connectTelegram(
+    botToken: string,
+    chatId: string,
+  ): Promise<{ configured: boolean; chatIdMasked: string | null }> {
+    const cleanToken = botToken.trim();
+    const cleanChatId = chatId.trim();
+    if (!cleanToken || !cleanChatId) {
+      throw new Error("Telegram bot token and chat ID are required");
+    }
+    if (!this.telegramCredentialStore) {
+      throw new Error("Secure Telegram credential storage is unavailable");
+    }
+    try {
+      const response = await fetch(`https://api.telegram.org/bot${cleanToken}/getMe`, {
+        method: "GET",
+        headers: { accept: "application/json" },
+      });
+      if (!response.ok) {
+        throw new Error(`Telegram bot verification returned HTTP ${response.status}`);
+      }
+    } catch (err) {
+      throw new Error(
+        err instanceof Error
+          ? `Telegram bot verification failed: ${err.message}`
+          : "Telegram bot verification failed",
+        { cause: err },
+      );
+    }
+    const testSend = await this.telegramSender.send({
+      botToken: cleanToken,
+      chatId: cleanChatId,
+      text: "PROJECT RELAY — Telegram connection verification",
+    });
+    if (!testSend.ok) {
+      throw new Error(testSend.error ?? "Telegram chat verification failed");
+    }
+    const tokenMetadata = await this.telegramCredentialStore.setSecret(
+      "runtime",
+      "telegram-bot-token",
+      cleanToken,
+    );
+    if (process.platform === "win32" && tokenMetadata.windowsDpapiProtected !== true) {
+      await this.telegramCredentialStore.deleteSecret("runtime", "telegram-bot-token");
+      throw new Error("Telegram bot token could not be protected by Windows secure storage");
+    }
+    const chatMetadata = await this.telegramCredentialStore.setSecret(
+      "runtime",
+      "telegram-chat-id",
+      cleanChatId,
+    );
+    if (process.platform === "win32" && chatMetadata.windowsDpapiProtected !== true) {
+      await this.telegramCredentialStore.deleteSecret("runtime", "telegram-bot-token");
+      await this.telegramCredentialStore.deleteSecret("runtime", "telegram-chat-id");
+      throw new Error("Telegram chat ID could not be protected by Windows secure storage");
+    }
+    this.updateSettings({
+      telegramEnabled: true,
+      telegramChatId: null,
+    });
+    return this.getTelegramStatus();
+  }
+
+  public async disconnectTelegram(): Promise<void> {
+    if (this.telegramCredentialStore) {
+      await this.telegramCredentialStore.deleteSecret("runtime", "telegram-bot-token");
+      await this.telegramCredentialStore.deleteSecret("runtime", "telegram-chat-id");
+    }
+    this.updateSettings({
+      telegramEnabled: false,
+      telegramChatId: null,
+    });
+  }
+
   public async notify(event: NotificationEvent): Promise<NotificationDeliveryRecord[]> {
     const settings = this.getSettings();
     const results: NotificationDeliveryRecord[] = [];
@@ -349,8 +469,9 @@ export class NotificationService {
     }
 
     if (settings.telegramEnabled) {
-      const botToken = this.getBotToken();
-      const chatId = settings.telegramChatId ?? this.getBotTokenChatFallback();
+      const credentials = await this.getTelegramCredentials();
+      const botToken = credentials.botToken;
+      const chatId = credentials.chatId;
       results.push(
         await this.deliverToChannel("telegram", event, async () => {
           if (!botToken) {

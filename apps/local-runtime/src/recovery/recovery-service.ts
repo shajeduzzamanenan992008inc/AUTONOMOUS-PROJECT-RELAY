@@ -126,6 +126,30 @@ export class RecoveryService {
       });
     }
 
+    const interruptedDeliveries = this.database.db
+      .prepare(
+        `SELECT delivery_id,prompt_id FROM prompt_delivery_attempts WHERE state='dispatching'`,
+      )
+      .all() as Array<{ delivery_id: string; prompt_id: string }>;
+    for (const delivery of interruptedDeliveries) {
+      const backoffUntil = new Date(Date.now() + 1_000).toISOString();
+      this.database.db
+        .prepare(
+          `UPDATE prompt_delivery_attempts
+           SET state='failed', acknowledged_at=NULL, backoff_until_at=?,
+               updated_at=?, sanitized_error='Interrupted during dispatch; acknowledgement unknown'
+           WHERE delivery_id=? AND state='dispatching'`,
+        )
+        .run(backoffUntil, startedAt, delivery.delivery_id);
+      this.auditLog.record({
+        actor: "runtime",
+        action: "recovery.delivery_interrupted",
+        target: delivery.prompt_id,
+        outcome: "failure",
+        detail: `Delivery ${delivery.delivery_id} interrupted during dispatch; marked failed without acknowledgement`,
+      });
+    }
+
     // 2. Reconcile tasks that were mid-execution when the previous runtime stopped.
     const inFlightStatuses = new Set<TaskStatus>([
       TaskStatus.Dispatched,

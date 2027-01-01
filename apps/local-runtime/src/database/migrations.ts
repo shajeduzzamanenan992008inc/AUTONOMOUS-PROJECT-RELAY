@@ -435,4 +435,105 @@ export const MIGRATIONS: readonly Migration[] = [
       CREATE INDEX IF NOT EXISTS idx_routing_context_task ON execution_routing_context(task_id);
     `,
   },
+  {
+    version: 5,
+    name: "prompt_delivery_integrity",
+    sql: `
+      CREATE TRIGGER IF NOT EXISTS prompt_envelopes_immutable_update
+      BEFORE UPDATE ON prompt_envelopes
+      BEGIN
+        SELECT RAISE(ABORT, 'Prompt envelope is immutable');
+      END;
+
+      ALTER TABLE prompt_delivery_attempts RENAME TO prompt_delivery_attempts_v4;
+
+      CREATE TABLE prompt_delivery_attempts (
+        delivery_id TEXT PRIMARY KEY,
+        prompt_id TEXT NOT NULL,
+        state TEXT NOT NULL CHECK (state IN ('pending', 'dispatching', 'delivered', 'rejected', 'failed')),
+        attempts INTEGER NOT NULL DEFAULT 0,
+        idempotency_key TEXT NOT NULL,
+        acknowledgment_id TEXT,
+        acknowledgment_hash TEXT,
+        dispatch_started_at TEXT,
+        acknowledged_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        sanitized_error TEXT,
+        FOREIGN KEY (prompt_id) REFERENCES prompt_envelopes(prompt_id) ON DELETE CASCADE,
+        UNIQUE (prompt_id, idempotency_key)
+      );
+
+      INSERT INTO prompt_delivery_attempts (
+        delivery_id,prompt_id,state,attempts,idempotency_key,acknowledgment_id,
+        acknowledgment_hash,dispatch_started_at,acknowledged_at,created_at,updated_at,sanitized_error
+      )
+      SELECT
+        delivery_id,prompt_id,
+        CASE state WHEN 'delivered' THEN 'delivered' WHEN 'rejected' THEN 'rejected' WHEN 'failed' THEN 'failed' ELSE 'pending' END,
+        attempts,
+        'legacy:' || delivery_id,
+        NULL,NULL,NULL,NULL,created_at,updated_at,sanitized_error
+      FROM prompt_delivery_attempts_v4;
+
+      DROP TABLE prompt_delivery_attempts_v4;
+
+      CREATE INDEX IF NOT EXISTS idx_delivery_attempt_state ON prompt_delivery_attempts(state, updated_at);
+      CREATE INDEX IF NOT EXISTS idx_delivery_attempt_prompt ON prompt_delivery_attempts(prompt_id, updated_at);
+
+      CREATE TRIGGER IF NOT EXISTS execution_routing_context_immutable_update
+      BEFORE UPDATE ON execution_routing_context
+      BEGIN
+        SELECT RAISE(ABORT, 'Execution routing context is immutable');
+      END;
+    `,
+  },
+  {
+    version: 6,
+    name: "prompt_delivery_recovery_states",
+    sql: `
+      ALTER TABLE prompt_delivery_attempts RENAME TO prompt_delivery_attempts_v5;
+
+      CREATE TABLE prompt_delivery_attempts (
+        delivery_id TEXT PRIMARY KEY,
+        prompt_id TEXT NOT NULL,
+        state TEXT NOT NULL CHECK (state IN (
+          'queued','pending','dispatching','delivered','failed','retry_wait','rejected','cancelled'
+        )),
+        attempts INTEGER NOT NULL DEFAULT 0,
+        idempotency_key TEXT NOT NULL,
+        acknowledgment_id TEXT,
+        acknowledgment_hash TEXT,
+        dispatch_started_at TEXT,
+        acknowledged_at TEXT,
+        backoff_until_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        sanitized_error TEXT,
+        FOREIGN KEY (prompt_id) REFERENCES prompt_envelopes(prompt_id) ON DELETE CASCADE,
+        UNIQUE (prompt_id, idempotency_key)
+      );
+
+      INSERT INTO prompt_delivery_attempts (
+        delivery_id,prompt_id,state,attempts,idempotency_key,acknowledgment_id,
+        acknowledgment_hash,dispatch_started_at,acknowledged_at,backoff_until_at,
+        created_at,updated_at,sanitized_error
+      )
+      SELECT
+        delivery_id,prompt_id,
+        CASE state
+          WHEN 'pending' THEN 'queued'
+          ELSE state
+        END,
+        attempts,idempotency_key,acknowledgment_id,acknowledgment_hash,
+        dispatch_started_at,acknowledged_at,NULL,created_at,updated_at,sanitized_error
+      FROM prompt_delivery_attempts_v5;
+
+      DROP TABLE prompt_delivery_attempts_v5;
+
+      CREATE INDEX IF NOT EXISTS idx_delivery_attempt_state ON prompt_delivery_attempts(state, updated_at);
+      CREATE INDEX IF NOT EXISTS idx_delivery_attempt_prompt ON prompt_delivery_attempts(prompt_id, updated_at);
+      CREATE INDEX IF NOT EXISTS idx_delivery_attempt_backoff ON prompt_delivery_attempts(backoff_until_at);
+    `,
+  },
 ];

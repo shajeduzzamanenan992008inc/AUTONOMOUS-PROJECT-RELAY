@@ -4,7 +4,7 @@ import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { TaskMode, TaskStatus, type AgentId, type ProjectId, type TaskId } from "@relay/contracts";
-import type { AgentRegistry } from "@relay/agent-adapters";
+import type { AgentRegistry, TaskExecutionPipeline } from "@relay/agent-adapters";
 import {
   OrchestrationError,
   sanitizeUntrustedOutput,
@@ -19,6 +19,7 @@ import type { ReviewEngine, ReviewOutcome } from "./review.js";
 export interface RelayApiServerOptions {
   runtime: LocalRuntime;
   registry?: AgentRegistry;
+  pipeline?: TaskExecutionPipeline;
   orchestrator?: AutonomousOrchestrator;
   requirements?: RequirementRegistry;
   reviews?: ReviewEngine;
@@ -163,8 +164,16 @@ export async function startRelayApiServer(
   const token = options.authToken ?? crypto.randomBytes(24).toString("hex");
   const maxBodyBytes = options.maxBodyBytes ?? 1_048_576;
   const dashboardPath = options.dashboardHtmlPath ?? DEFAULT_DASHBOARD_PATH;
-  const { runtime, registry, orchestrator, requirements, reviews, prompts, notifications } =
-    options;
+  const {
+    runtime,
+    registry,
+    pipeline,
+    orchestrator,
+    requirements,
+    reviews,
+    prompts,
+    notifications,
+  } = options;
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -263,6 +272,57 @@ export async function startRelayApiServer(
       if (method === "GET" && pathname === "/api/projects") {
         sendJson(res, 200, { projects: runtime.authorization.listProjects() });
         return;
+      }
+
+      const projectActionMatch =
+        /^\/api\/projects\/(project_[A-Za-z0-9-]+)(?:\/(test|enable|suspend))?$/.exec(pathname);
+      if (projectActionMatch) {
+        const projectId = projectActionMatch[1] as ProjectId;
+        const action = projectActionMatch[2];
+        if (method === "GET" || (method === "POST" && action === "test")) {
+          const project = runtime.authorization.getProject(projectId);
+          if (!project) {
+            sendJson(res, 404, { error: "Project not found" });
+            return;
+          }
+          const check = runtime.authorization.verifyAccess(projectId, project.realpath, "read");
+          sendJson(res, check.authorized ? 200 : 409, {
+            project,
+            test: {
+              authorized: check.authorized,
+              realpath: check.resolvedRealpath ?? null,
+              reason: check.reason ?? null,
+            },
+          });
+          return;
+        }
+        if (method === "POST" && action === "enable") {
+          try {
+            const project = runtime.authorization.activateProject(projectId, "dashboard");
+            sendJson(res, 200, { project });
+          } catch (err) {
+            sendJson(res, 404, { error: err instanceof Error ? err.message : "Project not found" });
+          }
+          return;
+        }
+        if (method === "POST" && action === "suspend") {
+          try {
+            const project = runtime.authorization.suspendProject(projectId, "dashboard");
+            sendJson(res, 200, { project });
+          } catch (err) {
+            sendJson(res, 404, { error: err instanceof Error ? err.message : "Project not found" });
+          }
+          return;
+        }
+        if (method === "DELETE") {
+          try {
+            const project = runtime.authorization.revokeProject(projectId, "dashboard");
+            sendJson(res, 200, { project, removedFromRegistration: true });
+          } catch (err) {
+            sendJson(res, 404, { error: err instanceof Error ? err.message : "Project not found" });
+          }
+          return;
+        }
       }
 
       if (method === "POST" && pathname === "/api/projects/authorize") {
@@ -657,7 +717,54 @@ export async function startRelayApiServer(
       const promptRetryMatch = /^\/api\/prompts\/(prompt_[A-Za-z0-9-]+)\/retry$/.exec(pathname);
       if (method === "POST" && promptRetryMatch) {
         try {
-          const attempt = runtime.routing.retryPromptDelivery(promptRetryMatch[1]);
+          const attempt = await runtime.routing.retryPromptDelivery(
+            promptRetryMatch[1],
+            async (envelope) => {
+              if (!pipeline) {
+                return {
+                  dispatched: false,
+                  acknowledged: false,
+                  sanitizedError: "No authorized transport dispatcher",
+                };
+              }
+              const taskId = String(envelope.task_id);
+              const result = await pipeline.executeTask(taskId as TaskId, { actor: "mcp_client" });
+              if (!result.dispatched) {
+                return {
+                  dispatched: false,
+                  acknowledged: false,
+                  sanitizedError: result.requiresApproval
+                    ? "Task requires explicit approval"
+                    : "Task could not be dispatched",
+                };
+              }
+              const report = result.report;
+              const acknowledged = report?.status === "completed";
+              const acknowledgmentId = report?.sessionId ?? String(envelope.execution_id);
+              const acknowledgmentPayload = JSON.stringify({
+                taskId,
+                executionId: String(envelope.execution_id),
+                status: report?.status ?? null,
+                exitCode: report?.exitCode ?? null,
+                signal: report?.signal ?? null,
+              });
+              return {
+                dispatched: true,
+                acknowledged,
+                acknowledgmentId,
+                acknowledgmentHash: `sha256:${crypto
+                  .createHash("sha256")
+                  .update(acknowledgmentPayload)
+                  .digest("hex")}`,
+                sanitizedError: acknowledged
+                  ? undefined
+                  : sanitizeUntrustedOutput(
+                      report?.errorMessage ?? report?.summary ?? "Agent dispatch failed",
+                      512,
+                    ).text,
+              };
+            },
+          );
           sendJson(res, 200, { attempt });
         } catch (err) {
           sendJson(res, 409, { error: err instanceof Error ? err.message : "Retry rejected" });
@@ -974,15 +1081,63 @@ export async function startRelayApiServer(
           if (typeof body.soundVolume === "number") patch.soundVolume = body.soundVolume;
           if (typeof body.telegramEnabled === "boolean")
             patch.telegramEnabled = body.telegramEnabled;
-          if (typeof body.telegramChatId === "string" || body.telegramChatId === null) {
-            patch.telegramChatId = body.telegramChatId as string | null;
-          }
           if (Array.isArray(body.enabledEvents)) {
             patch.enabledEvents = body.enabledEvents as NotificationSettings["enabledEvents"];
           }
           sendJson(res, 200, { settings: notifications.updateSettings(patch) });
           return;
         }
+      }
+
+      if (notifications && method === "GET" && pathname === "/api/notifications/telegram/status") {
+        sendJson(res, 200, { telegram: await notifications.getTelegramStatus() });
+        return;
+      }
+
+      if (
+        notifications &&
+        method === "POST" &&
+        pathname === "/api/notifications/telegram/connect"
+      ) {
+        const botToken = asString(body.botToken);
+        const chatId = asString(body.chatId);
+        if (!botToken || !chatId) {
+          sendJson(res, 400, { error: "botToken and chatId are required" });
+          return;
+        }
+        try {
+          const status = await notifications.connectTelegram(botToken, chatId);
+          sendJson(res, 200, { telegram: status });
+        } catch (err) {
+          sendJson(res, 409, {
+            error: err instanceof Error ? err.message : "Telegram credential storage failed",
+          });
+        }
+        return;
+      }
+
+      if (notifications && method === "POST" && pathname === "/api/notifications/telegram/test") {
+        const status = await notifications.getTelegramStatus();
+        if (!status.configured) {
+          sendJson(res, 409, { error: "Telegram is not configured" });
+          return;
+        }
+        const deliveries = await notifications.sendTestNotification();
+        sendJson(res, 200, { deliveries });
+        return;
+      }
+
+      if (
+        notifications &&
+        method === "POST" &&
+        pathname === "/api/notifications/telegram/disconnect"
+      ) {
+        await notifications.disconnectTelegram();
+        sendJson(res, 200, {
+          telegram: await notifications.getTelegramStatus(),
+          disconnected: true,
+        });
+        return;
       }
 
       if (notifications && method === "POST" && pathname === "/api/notifications/test") {

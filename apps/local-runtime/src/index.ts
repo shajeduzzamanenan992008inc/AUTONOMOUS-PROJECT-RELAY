@@ -16,3 +16,4 @@ export * from "./orchestration/task-engine.js";
 export * from "./recovery/recovery-service.js";
 export * from "./runtime.js";
 export * from "./routing/routing-service.js";
+export * from "./storage/windows-sqlite-secret-store.js";

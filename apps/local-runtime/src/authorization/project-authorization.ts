@@ -295,6 +295,84 @@ export class ProjectAuthorizationService {
     };
   }
 
+  public suspendProject(projectId: ProjectId, suspendedBy = "user"): AuthorizedProject {
+    const existing = this.getProject(projectId);
+    if (!existing) {
+      throw new AuthorizationError(`Project ${projectId} not found`);
+    }
+    const timestamp = nowIso();
+    this.database.transaction(() => {
+      this.database.db.prepare("UPDATE projects SET status='suspended' WHERE id=?").run(projectId);
+      this.database.db
+        .prepare(
+          `UPDATE project_authorizations SET revoked_at=?, revoked_by=?
+           WHERE project_id=? AND status='active'`,
+        )
+        .run(timestamp, suspendedBy, projectId);
+    });
+    this.auditLog.record({
+      actor: "user",
+      action: "project.suspend",
+      target: projectId,
+      outcome: "success",
+      detail: `Project suspended by ${suspendedBy}`,
+    });
+    return { ...existing, status: "suspended" };
+  }
+
+  public activateProject(projectId: ProjectId, grantedBy = "user"): AuthorizedProject {
+    const existing = this.getProject(projectId);
+    if (!existing) {
+      throw new AuthorizationError(`Project ${projectId} not found`);
+    }
+    if (existing.status === "active") {
+      return existing;
+    }
+    const timestamp = nowIso();
+    const activeAuth = this.database.db
+      .prepare(
+        `SELECT allowed_ops_json, arg_allowlist_json, consent_hash FROM project_authorizations
+         WHERE project_id=? ORDER BY granted_at DESC LIMIT 1`,
+      )
+      .get(projectId) as
+      | {
+          allowed_ops_json: string;
+          arg_allowlist_json: string | null;
+          consent_hash: string;
+        }
+      | undefined;
+    const allowedOpsJson = activeAuth?.allowed_ops_json ?? '["read"]';
+    const argAllowlistJson = activeAuth?.arg_allowlist_json ?? null;
+    const consentHash = activeAuth?.consent_hash ?? existing.consentHash;
+    const authId = generateId("auth");
+    this.database.transaction(() => {
+      this.database.db.prepare("UPDATE projects SET status='active' WHERE id=?").run(projectId);
+      this.database.db
+        .prepare(
+          `INSERT INTO project_authorizations
+           (id,project_id,consent_hash,allowed_ops_json,arg_allowlist_json,granted_by,granted_at,status)
+           VALUES (?,?,?,?,?,?,?, 'active')`,
+        )
+        .run(
+          authId,
+          projectId,
+          consentHash,
+          allowedOpsJson,
+          argAllowlistJson,
+          grantedBy,
+          timestamp,
+        );
+    });
+    this.auditLog.record({
+      actor: "user",
+      action: "project.activate",
+      target: projectId,
+      outcome: "success",
+      detail: `Project activated by ${grantedBy}`,
+    });
+    return { ...existing, status: "active" };
+  }
+
   public revokeProject(projectId: ProjectId, revokedBy = "user"): AuthorizedProject {
     const existing = this.getProject(projectId);
     if (!existing) {

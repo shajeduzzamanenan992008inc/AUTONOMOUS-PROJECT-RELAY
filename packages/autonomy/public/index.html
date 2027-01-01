@@ -60,6 +60,18 @@
       nav { display: flex; gap: 6px; flex-wrap: wrap; padding: 8px 20px; border-bottom: 1px solid var(--border); background: #12151b; }
       nav button { min-height: 34px; }
       nav button.active { border-color: var(--accent); color: #fff; }
+      .studio { position: relative; min-height: 470px; overflow: hidden; background-image: radial-gradient(var(--border) 1px, transparent 1px); background-size: 20px 20px; }
+      .studio-toolbar { position: absolute; z-index: 4; top: 8px; right: 8px; display: flex; gap: 6px; }
+      .studio-canvas { position: absolute; inset: 42px 12px 12px 12px; transform-origin: center center; }
+      .brain-node { position: absolute; right: 28px; top: 140px; width: 210px; }
+      .agent-node { position: absolute; left: 28px; width: 210px; }
+      .canvas-node { padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: #10131a; box-shadow: 0 8px 24px rgba(0,0,0,.18); }
+      .canvas-node h3 { margin: 0 0 6px; font-size: 14px; }
+      .canvas-node .handle { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--accent); background: #10131a; position: absolute; right: -8px; top: 48%; cursor: crosshair; }
+      .brain-node .handle { left: -8px; right: auto; border-color: var(--ok); }
+      .studio-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
+      .studio-lines line { stroke: var(--accent); stroke-width: 3; pointer-events: stroke; cursor: pointer; }
+      .studio-lines line.disabled { stroke: var(--muted); stroke-dasharray: 7 5; }
       main.view-overview-only section:not([data-view="overview"]),
       main.view-connections-only section:not([data-view="connections"]),
       main.view-agents-only section:not([data-view="agents"]),
@@ -105,7 +117,7 @@
       <section data-view="overview">
         <h2>Projects</h2>
         <table>
-          <thead><tr><th>ID</th><th>Name</th><th>Status</th><th>Path</th></tr></thead>
+          <thead><tr><th>ID</th><th>Name</th><th>Status</th><th>Path</th><th>Action</th></tr></thead>
           <tbody id="projects"></tbody>
         </table>
         <h2 style="margin-top: 12px">Authorize Project</h2>
@@ -189,9 +201,13 @@
           <label>Sound volume (0-100)<input id="nVolume" type="number" min="0" max="100" step="1" value="70" /></label>
           <label>Telegram notifications<select id="nTelegram"><option value="false">OFF</option><option value="true">ON</option></select></label>
           <label>Telegram chat ID<input id="nChat" /></label>
+          <label>Telegram bot token (secure storage)<input id="nToken" type="password" autocomplete="off" /></label>
         </div>
         <div class="row">
           <button class="primary" id="saveNotifications">Save settings</button>
+          <button class="primary" id="connectTelegram">Connect Telegram</button>
+          <button id="disconnectTelegram">Disconnect Telegram</button>
+          <button id="telegramStatus">Check Telegram status</button>
           <button id="testNotification">Send test</button>
           <button id="retryNotifications">Retry failed</button>
         </div>
@@ -235,6 +251,28 @@
         </div>
         <div class="row"><button class="primary" id="addBinding">Create binding</button></div>
         <table><thead><tr><th>Binding</th><th>Project</th><th>Connection</th><th>Agent</th><th>Policy</th><th>Enabled</th></tr></thead><tbody id="bindings"></tbody></table>
+        <h2 style="margin-top:12px">Visual AI Connection Studio</h2>
+        <div class="studio" id="studio">
+          <div class="studio-toolbar">
+            <button id="studioZoomOut">-</button>
+            <button id="studioFit">Fit</button>
+            <button id="studioZoomIn">+</button>
+          </div>
+          <svg class="studio-lines" id="studioLines" aria-label="Saved agent to ChatGPT binding lines"></svg>
+          <div class="studio-canvas" id="studioCanvas">
+            <div class="canvas-node brain-node" id="brainNode">
+              <h3>ChatGPT — Main Brain</h3>
+              <div class="muted" id="brainStatus">Connection not verified</div>
+              <span class="handle" id="brainHandle" title="ChatGPT MCP target"></span>
+            </div>
+          </div>
+        </div>
+        <div class="row">
+          <label>Project scope<select id="studioProject"></select></label>
+          <label>Policy<select id="studioPolicy"><option>exclusive</option><option>manual_confirm</option></select></label>
+        </div>
+        <div id="studioStatus" class="muted">Drag from an agent handle to the ChatGPT node, then select Save.</div>
+        <div class="row"><button class="primary" id="studioSave">Save draft connection</button><button id="studioReset">Reset draft</button></div>
       </section>
 
       <section data-view="relay">
@@ -276,7 +314,7 @@
     </main>
 
     <script>
-      const state = { token: "", overview: null };
+      const state = { token: "", overview: null, studioDraft: null, studioScale: 1 };
       const $ = (id) => document.getElementById(id);
 
       document.querySelectorAll("[data-view-target]").forEach((button) => {
@@ -319,8 +357,26 @@
           " · pending reviews " + esc(data.pendingReviewCount) + "</span></p>";
         $("projects").innerHTML = data.projects.map((p) =>
           "<tr><td>" + esc(p.id) + "</td><td>" + esc(p.displayName) + '</td><td><span class="pill ' +
-          (p.status === "active" ? "ok" : "bad") + '">' + esc(p.status) + "</span></td><td>" + esc(p.realpath) + "</td></tr>"
-        ).join("") || '<tr><td colspan="4" class="muted">No authorized projects.</td></tr>';
+          (p.status === "active" ? "ok" : "bad") + '">' + esc(p.status) + "</span></td><td>" + esc(p.realpath) +
+          '</td><td><button data-project-action="test" data-project-id="' + esc(p.id) + '">Test</button> ' +
+          '<button data-project-action="enable" data-project-id="' + esc(p.id) + '">Enable</button> ' +
+          '<button data-project-action="suspend" data-project-id="' + esc(p.id) + '">Suspend</button> ' +
+          '<button class="danger" data-project-remove="' + esc(p.id) + '">Remove</button></td></tr>'
+        ).join("") || '<tr><td colspan="5" class="muted">No authorized projects.</td></tr>';
+        for (const button of document.querySelectorAll("[data-project-action]")) {
+          button.addEventListener("click", async () => {
+            const action = button.dataset.projectAction;
+            await api("/api/projects/" + encodeURIComponent(button.dataset.projectId) + (action === "test" ? "/test" : "/" + action), { method: "POST", body: {} });
+            await loadOverview();
+          });
+        }
+        for (const button of document.querySelectorAll("[data-project-remove]")) {
+          button.addEventListener("click", async () => {
+            if (!confirm("Remove this project registration? Project files will not be deleted.")) return;
+            await api("/api/projects/" + encodeURIComponent(button.dataset.projectRemove), { method: "DELETE" });
+            await loadOverview();
+          });
+        }
         $("agents").innerHTML = (data.agents || []).map((a) =>
           "<tr><td>" + esc(a.id) + "</td><td>" + esc(a.displayName) + '</td><td><span class="pill ' +
           (a.status === "probed" ? "ok" : "warn") + '">' + esc(a.status) + "</span></td><td>" + esc(a.binaryPath) +
@@ -415,7 +471,16 @@
         $("nSound").value = String(s.soundEnabled);
         $("nVolume").value = s.soundVolume;
         $("nTelegram").value = String(s.telegramEnabled);
-        $("nChat").value = s.telegramChatId || "";
+        $("nChat").value = "";
+        $("nToken").value = "";
+        try {
+          const status = await api("/api/notifications/telegram/status");
+          $("notificationResult").textContent = status.telegram.configured
+            ? "Telegram configured (" + esc(status.telegram.chatIdMasked || "chat hidden") + ")."
+            : "Telegram not configured.";
+        } catch {
+          $("notificationResult").textContent = "Telegram status unavailable.";
+        }
         const dl = await api("/api/notifications/deliveries");
         $("deliveries").innerHTML = dl.deliveries.slice(0, 20).map((x) =>
           "<tr><td>" + esc(x.eventKey) + "</td><td>" + esc(x.channel) + '</td><td><span class="pill ' +
@@ -479,6 +544,181 @@
           '<tr><td>Remote access</td><td><span class="pill warn">Disabled</span></td></tr>';
       }
 
+      function studioNodeRect(id) {
+        const node = $(id);
+        if (!node) return null;
+        const canvas = $("studioCanvas").getBoundingClientRect();
+        const rect = node.getBoundingClientRect();
+        return {
+          x: rect.left - canvas.left,
+          y: rect.top - canvas.top,
+          width: rect.width,
+          height: rect.height,
+        };
+      }
+
+      function drawStudioLine(svg, fromId, toId, binding) {
+        const from = studioNodeRect(fromId);
+        const to = studioNodeRect("brainNode");
+        if (!from || !to) return;
+        const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+        line.setAttribute("x1", String(from.x + from.width));
+        line.setAttribute("y1", String(from.y + from.height / 2));
+        line.setAttribute("x2", String(to.x));
+        line.setAttribute("y2", String(to.y + to.height / 2));
+        line.setAttribute("class", binding && binding.enabled ? "" : "disabled");
+        if (binding) {
+          line.dataset.bindingId = binding.binding_id;
+          line.title = "Binding " + binding.binding_id + " — click to disconnect";
+          line.addEventListener("click", async () => {
+            if (!confirm("Break this agent binding? Running executions will not be rerouted.")) return;
+            await api("/api/bindings/" + encodeURIComponent(binding.binding_id), { method: "DELETE" });
+            await renderStudio();
+            await loadControlCenter();
+          });
+        }
+        svg.appendChild(line);
+      }
+
+      async function renderStudio() {
+        if (!state.token) return;
+        const [projects, agents, connections, bindings] = await Promise.all([
+          api("/api/projects"),
+          api("/api/agents"),
+          api("/api/connections"),
+          api("/api/bindings"),
+        ]);
+
+        $("studioProject").innerHTML = projects.projects.map((p) =>
+          '<option value="' + esc(p.id) + '">' + esc(p.displayName) + "</option>"
+        ).join("") || '<option value="">No authorized project</option>';
+
+        const existingAgentNodes = $("studioCanvas").querySelectorAll(".agent-node");
+        existingAgentNodes.forEach((node) => node.remove());
+        agents.agents.forEach((agent, index) => {
+          const node = document.createElement("div");
+          node.className = "canvas-node agent-node";
+          node.id = "studioAgent-" + agent.id;
+          node.style.top = String(35 + index * 105) + "px";
+          node.innerHTML =
+            "<h3>" + esc(agent.displayName) + "</h3>" +
+            '<div class="muted">' + esc(agent.status) + "</div>" +
+            '<span class="handle" data-agent-id="' + esc(agent.id) + '" title="Drag to ChatGPT"></span>';
+          $("studioCanvas").appendChild(node);
+        });
+
+        const brainConnection = connections.connections.find((connection) =>
+          connection.transport === "loopback_http" || connection.transport === "stdio"
+        );
+        $("brainStatus").textContent = brainConnection
+          ? "MCP profile " + esc(brainConnection.last_test_status || "configured")
+          : "No MCP connection profile";
+
+        const svg = $("studioLines");
+        svg.innerHTML = "";
+        bindings.bindings.forEach((binding) => {
+          drawStudioLine(svg, "studioAgent-" + binding.agent_id, "brainNode", binding);
+        });
+
+        document.querySelectorAll(".agent-node .handle").forEach((handle) => {
+          handle.addEventListener("pointerdown", (event) => {
+            event.preventDefault();
+            state.studioDraft = { agentId: handle.dataset.agentId, projectId: $("studioProject").value };
+            $("studioStatus").textContent = "Drag toward ChatGPT Brain and release on the Brain node.";
+            handle.setPointerCapture?.(event.pointerId);
+            const svg = $("studioLines");
+            const temp = document.createElementNS("http://www.w3.org/2000/svg", "line");
+            temp.setAttribute("class", "disabled");
+            temp.setAttribute("data-temp", "true");
+            const from = handle.getBoundingClientRect();
+            const canvas = $("studioCanvas").getBoundingClientRect();
+            temp.setAttribute("x1", String(from.left + from.width / 2 - canvas.left));
+            temp.setAttribute("y1", String(from.top + from.height / 2 - canvas.top));
+            temp.setAttribute("x2", temp.getAttribute("x1"));
+            temp.setAttribute("y2", temp.getAttribute("y1"));
+            svg.appendChild(temp);
+            const move = (moveEvent) => {
+              temp.setAttribute("x2", String(moveEvent.clientX - canvas.left));
+              temp.setAttribute("y2", String(moveEvent.clientY - canvas.top));
+            };
+            const up = (upEvent) => {
+              handle.removeEventListener("pointermove", move);
+              handle.removeEventListener("pointerup", up);
+              const target = document.elementFromPoint(upEvent.clientX, upEvent.clientY);
+              temp.remove();
+              if (!target || !target.closest("#brainNode")) {
+                state.studioDraft = null;
+                $("studioStatus").textContent = "Connection draft cancelled.";
+              }
+            };
+            handle.addEventListener("pointermove", move);
+            handle.addEventListener("pointerup", up);
+          });
+        });
+
+        $("brainNode").addEventListener("pointerup", () => {
+          if (!state.studioDraft) return;
+          $("studioStatus").textContent =
+            "Draft ready: " + state.studioDraft.agentId + " → ChatGPT. Click Save.";
+        });
+      }
+
+      async function ensureMcpConnection() {
+        const connections = await api("/api/connections");
+        if (connections.connections.length > 0) return connections.connections[0];
+        return await api("/api/connections", { method: "POST", body: {
+          name: "ChatGPT Main Brain",
+          transport: "stdio",
+          authMode: "mcp_profile",
+          enabled: true,
+        }}).then((d) => d.connection);
+      }
+
+      $("studioSave").addEventListener("click", async () => {
+        if (!state.studioDraft) {
+          $("studioStatus").textContent = "Create a draft by dragging an agent handle to ChatGPT first.";
+          return;
+        }
+        const projectId = $("studioProject").value;
+        if (!projectId) {
+          $("studioStatus").textContent = "Select an authorized project first.";
+          return;
+        }
+        try {
+          const connection = await ensureMcpConnection();
+          await api("/api/bindings", { method: "POST", body: {
+            projectId,
+            chatConnectionId: connection.connection_id,
+            agentId: state.studioDraft.agentId,
+            routingPolicy: $("studioPolicy").value,
+            enabled: true,
+          }});
+          state.studioDraft = null;
+          $("studioStatus").textContent = "Connection saved and validated by backend.";
+          await renderStudio();
+          await loadControlCenter();
+        } catch (err) {
+          $("studioStatus").textContent = "Save failed: " + err.message;
+        }
+      });
+
+      $("studioReset").addEventListener("click", () => {
+        state.studioDraft = null;
+        $("studioStatus").textContent = "Draft reset.";
+      });
+      $("studioZoomIn").addEventListener("click", () => {
+        state.studioScale = Math.min(1.5, state.studioScale + 0.1);
+        $("studioCanvas").style.transform = "scale(" + state.studioScale + ")";
+      });
+      $("studioZoomOut").addEventListener("click", () => {
+        state.studioScale = Math.max(0.7, state.studioScale - 0.1);
+        $("studioCanvas").style.transform = "scale(" + state.studioScale + ")";
+      });
+      $("studioFit").addEventListener("click", () => {
+        state.studioScale = 1;
+        $("studioCanvas").style.transform = "scale(1)";
+      });
+
       async function refreshAll() {
         if (!state.token) return;
         try {
@@ -487,6 +727,7 @@
           await loadReviews();
           await loadNotifications();
           await loadControlCenter();
+          await renderStudio();
           const projectId = $("reqProject").value.trim();
           if (projectId) await loadProgress();
         } catch (err) {
@@ -603,10 +844,40 @@
             soundEnabled: $("nSound").value === "true",
             soundVolume: Number($("nVolume").value),
             telegramEnabled: $("nTelegram").value === "true",
-            telegramChatId: $("nChat").value.trim() || null,
           }});
           $("notificationResult").textContent = "Settings saved.";
           await loadNotifications();
+        } catch (err) { $("notificationResult").textContent = err.message; }
+      });
+      $("connectTelegram").addEventListener("click", async () => {
+        try {
+          const d = await api("/api/notifications/telegram/connect", { method: "POST", body: {
+            botToken: $("nToken").value.trim(),
+            chatId: $("nChat").value.trim(),
+          }});
+          $("nToken").value = "";
+          $("nChat").value = "";
+          $("notificationResult").textContent = d.telegram.configured
+            ? "Telegram configured (" + esc(d.telegram.chatIdMasked || "chat hidden") + ")."
+            : "Telegram not configured.";
+          await loadNotifications();
+        } catch (err) { $("notificationResult").textContent = err.message; }
+      });
+      $("disconnectTelegram").addEventListener("click", async () => {
+        try {
+          const d = await api("/api/notifications/telegram/disconnect", { method: "POST", body: {} });
+          $("nToken").value = "";
+          $("nChat").value = "";
+          $("notificationResult").textContent = d.disconnected ? "Telegram disconnected." : "Telegram disconnect status unknown.";
+          await loadNotifications();
+        } catch (err) { $("notificationResult").textContent = err.message; }
+      });
+      $("telegramStatus").addEventListener("click", async () => {
+        try {
+          const d = await api("/api/notifications/telegram/status");
+          $("notificationResult").textContent = d.telegram.configured
+            ? "Telegram configured (" + esc(d.telegram.chatIdMasked || "chat hidden") + ")."
+            : "Telegram not configured.";
         } catch (err) { $("notificationResult").textContent = err.message; }
       });
       $("testNotification").addEventListener("click", async () => {

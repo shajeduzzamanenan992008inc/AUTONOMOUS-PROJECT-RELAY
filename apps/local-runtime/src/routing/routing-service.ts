@@ -33,6 +33,14 @@ export interface RoutingAllow {
 
 export type RoutingVerification = RoutingAllow | RoutingDeny;
 
+export interface PromptDeliveryDispatchResult {
+  dispatched: boolean;
+  acknowledged: boolean;
+  acknowledgmentId?: string;
+  acknowledgmentHash?: string;
+  sanitizedError?: string;
+}
+
 export interface CreateConnectionInput {
   name: string;
   transport: "stdio" | "loopback_http" | "external_bridge";
@@ -249,9 +257,29 @@ export class RoutingService {
   }): void {
     const now = nowIso();
     this.database.transaction(() => {
+      const existing = this.database.db
+        .prepare(`SELECT * FROM prompt_envelopes WHERE prompt_id=?`)
+        .get(input.promptId) as Record<string, unknown> | undefined;
+      if (existing) {
+        const identityMatches =
+          String(existing.prompt_version) === input.promptVersion &&
+          String(existing.content_hash) === input.contentHash &&
+          String(existing.project_id) === input.projectId &&
+          String(existing.chat_connection_id) === input.chatConnectionId &&
+          String(existing.agent_id) === input.agentId &&
+          String(existing.binding_id) === input.bindingId &&
+          String(existing.task_id) === input.taskId &&
+          String(existing.execution_id) === input.executionId &&
+          String(existing.validation_result) === input.validationResult;
+        if (!identityMatches) {
+          throw new Error("Prompt ID is immutable; conflicting envelope identity rejected");
+        }
+        return;
+      }
+
       this.database.db
         .prepare(
-          `INSERT OR REPLACE INTO prompt_envelopes
+          `INSERT INTO prompt_envelopes
            (prompt_id,prompt_version,content_hash,project_id,chat_connection_id,agent_id,binding_id,task_id,execution_id,received_at,validation_result,sanitized_reason)
            VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
         )
@@ -271,15 +299,20 @@ export class RoutingService {
         );
       this.database.db
         .prepare(
-          `INSERT OR REPLACE INTO prompt_delivery_attempts
-           (delivery_id,prompt_id,state,attempts,created_at,updated_at,sanitized_error)
-           VALUES (?,?,?,?,?,?,?)`,
+          `INSERT INTO prompt_delivery_attempts
+           (delivery_id,prompt_id,state,attempts,idempotency_key,acknowledgment_id,acknowledgment_hash,dispatch_started_at,acknowledged_at,created_at,updated_at,sanitized_error)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
         )
         .run(
           generateId("delivery"),
           input.promptId,
-          input.validationResult === "allowed" ? "delivered" : "rejected",
+          input.validationResult === "allowed" ? "queued" : "rejected",
           1,
+          `initial:${input.executionId}:${input.taskId}`,
+          null,
+          null,
+          null,
+          null,
           now,
           now,
           input.sanitizedReason ?? null,
@@ -289,58 +322,231 @@ export class RoutingService {
 
   public listPromptEnvelopes(projectId?: string): Record<string, unknown>[] {
     const sql = projectId
-      ? `SELECT e.*, d.delivery_id,d.state,d.attempts,d.updated_at AS delivery_updated_at,d.sanitized_error
-         FROM prompt_envelopes e LEFT JOIN prompt_delivery_attempts d ON d.prompt_id=e.prompt_id
+      ? `SELECT e.*, d.delivery_id,d.state,d.attempts,d.idempotency_key,d.acknowledgment_id,d.acknowledgment_hash,d.dispatch_started_at,d.acknowledged_at,d.updated_at AS delivery_updated_at,d.sanitized_error
+         FROM prompt_envelopes e LEFT JOIN prompt_delivery_attempts d ON d.delivery_id=(
+           SELECT delivery_id FROM prompt_delivery_attempts latest
+           WHERE latest.prompt_id=e.prompt_id
+           ORDER BY latest.created_at DESC,latest.delivery_id DESC LIMIT 1
+         )
          WHERE e.project_id=? ORDER BY e.received_at DESC`
-      : `SELECT e.*, d.delivery_id,d.state,d.attempts,d.updated_at AS delivery_updated_at,d.sanitized_error
-         FROM prompt_envelopes e LEFT JOIN prompt_delivery_attempts d ON d.prompt_id=e.prompt_id
+      : `SELECT e.*, d.delivery_id,d.state,d.attempts,d.idempotency_key,d.acknowledgment_id,d.acknowledgment_hash,d.dispatch_started_at,d.acknowledged_at,d.updated_at AS delivery_updated_at,d.sanitized_error
+         FROM prompt_envelopes e LEFT JOIN prompt_delivery_attempts d ON d.delivery_id=(
+           SELECT delivery_id FROM prompt_delivery_attempts latest
+           WHERE latest.prompt_id=e.prompt_id
+           ORDER BY latest.created_at DESC,latest.delivery_id DESC LIMIT 1
+         )
          ORDER BY e.received_at DESC`;
     return (
       projectId ? this.database.db.prepare(sql).all(projectId) : this.database.db.prepare(sql).all()
     ) as Record<string, unknown>[];
   }
 
-  public retryPromptDelivery(promptId: string): Record<string, unknown> {
-    const envelope = this.database.db
-      .prepare(`SELECT * FROM prompt_envelopes WHERE prompt_id=?`)
-      .get(promptId) as Record<string, unknown> | undefined;
-    if (!envelope) {
-      throw new Error("Prompt envelope not found");
-    }
+  public beginPromptDelivery(promptId: string): Record<string, unknown> {
     const attempt = this.database.db
       .prepare(
-        `SELECT * FROM prompt_delivery_attempts WHERE prompt_id=? ORDER BY updated_at DESC LIMIT 1`,
+        `SELECT * FROM prompt_delivery_attempts WHERE prompt_id=? ORDER BY created_at DESC, delivery_id DESC LIMIT 1`,
       )
       .get(promptId) as Record<string, unknown> | undefined;
     if (!attempt) {
       throw new Error("Prompt delivery attempt not found");
     }
     if (String(attempt.state) === "delivered") {
-      return this.database.db
-        .prepare(`SELECT * FROM prompt_delivery_attempts WHERE prompt_id=?`)
-        .get(promptId) as Record<string, unknown>;
+      return attempt;
+    }
+    if (String(attempt.state) === "dispatching") {
+      throw new Error("Prompt delivery is already dispatching");
     }
     if (String(attempt.state) === "rejected") {
-      throw new Error("Rejected prompt deliveries require a corrected envelope and binding");
+      throw new Error("Rejected prompt deliveries require a corrected envelope");
     }
-    if (String(attempt.state) !== "failed" && String(attempt.state) !== "pending") {
-      throw new Error("Prompt delivery state is not retryable");
+    if (!["queued", "pending", "failed", "retry_wait"].includes(String(attempt.state))) {
+      throw new Error("Prompt delivery state is not dispatchable");
     }
     const now = nowIso();
-    const attempts = Number(attempt.attempts) + 1;
-    if (attempts > 5) {
-      throw new Error("Prompt delivery retry limit reached");
-    }
-    this.database.db
-      .prepare(
-        `UPDATE prompt_delivery_attempts
-         SET state='delivered', attempts=?, updated_at=?, sanitized_error=NULL
-         WHERE prompt_id=?`,
-      )
-      .run(attempts, now, promptId);
+    this.database.transaction(() => {
+      const latest = this.database.db
+        .prepare(`SELECT state FROM prompt_delivery_attempts WHERE delivery_id=?`)
+        .get(String(attempt.delivery_id)) as { state: string } | undefined;
+      if (!latest || latest.state === "dispatching" || latest.state === "delivered") {
+        throw new Error("Prompt delivery concurrent state changed");
+      }
+      this.database.db
+        .prepare(
+          `UPDATE prompt_delivery_attempts
+           SET state='dispatching', dispatch_started_at=?, updated_at=?, sanitized_error=NULL
+           WHERE delivery_id=?`,
+        )
+        .run(now, now, String(attempt.delivery_id));
+    });
     return this.database.db
-      .prepare(`SELECT * FROM prompt_delivery_attempts WHERE prompt_id=?`)
-      .get(promptId) as Record<string, unknown>;
+      .prepare(`SELECT * FROM prompt_delivery_attempts WHERE delivery_id=?`)
+      .get(String(attempt.delivery_id)) as Record<string, unknown>;
+  }
+
+  public completePromptDelivery(
+    promptId: string,
+    result: PromptDeliveryDispatchResult,
+  ): Record<string, unknown> {
+    const attempt = this.database.db
+      .prepare(
+        `SELECT * FROM prompt_delivery_attempts WHERE prompt_id=? ORDER BY created_at DESC, delivery_id DESC LIMIT 1`,
+      )
+      .get(promptId) as Record<string, unknown> | undefined;
+    if (!attempt) {
+      throw new Error("Prompt delivery attempt not found");
+    }
+    const now = nowIso();
+    const delivered = result.dispatched && result.acknowledged;
+    const attempts = Number(attempt.attempts);
+    const backoffUntil = delivered
+      ? null
+      : new Date(
+          Date.now() + Math.min(30_000, 1_000 * 2 ** Math.max(0, attempts - 1)),
+        ).toISOString();
+    this.database.transaction(() => {
+      this.database.db
+        .prepare(
+          `UPDATE prompt_delivery_attempts
+           SET state=?, acknowledgment_id=?, acknowledgment_hash=?, acknowledged_at=?,
+               backoff_until_at=?, updated_at=?, sanitized_error=?
+           WHERE delivery_id=?`,
+        )
+        .run(
+          delivered ? "delivered" : "failed",
+          result.acknowledgmentId ?? null,
+          result.acknowledgmentHash ?? null,
+          delivered ? now : null,
+          backoffUntil,
+          now,
+          result.sanitizedError ?? null,
+          String(attempt.delivery_id),
+        );
+    });
+    return this.database.db
+      .prepare(`SELECT * FROM prompt_delivery_attempts WHERE delivery_id=?`)
+      .get(String(attempt.delivery_id)) as Record<string, unknown>;
+  }
+
+  public retryPromptDelivery(
+    promptId: string,
+    dispatcher?: (envelope: Record<string, unknown>) => Promise<PromptDeliveryDispatchResult>,
+  ): Promise<Record<string, unknown>> {
+    return (async () => {
+      const envelope = this.database.db
+        .prepare(`SELECT * FROM prompt_envelopes WHERE prompt_id=?`)
+        .get(promptId) as Record<string, unknown> | undefined;
+      if (!envelope) {
+        throw new Error("Prompt envelope not found");
+      }
+      const attempt = this.database.db
+        .prepare(
+          `SELECT * FROM prompt_delivery_attempts WHERE prompt_id=? ORDER BY created_at DESC, delivery_id DESC LIMIT 1`,
+        )
+        .get(promptId) as Record<string, unknown> | undefined;
+      if (!attempt) {
+        throw new Error("Prompt delivery attempt not found");
+      }
+      if (String(attempt.state) === "delivered") {
+        return attempt;
+      }
+      if (String(attempt.state) === "rejected") {
+        throw new Error("Rejected prompt deliveries require a corrected envelope and binding");
+      }
+      if (String(attempt.state) === "dispatching") {
+        throw new Error("Prompt delivery is already dispatching");
+      }
+      if (!["queued", "pending", "failed", "retry_wait"].includes(String(attempt.state))) {
+        throw new Error("Prompt delivery state is not retryable");
+      }
+      if (
+        (String(attempt.state) === "failed" || String(attempt.state) === "retry_wait") &&
+        typeof attempt.backoff_until_at === "string" &&
+        new Date(attempt.backoff_until_at).getTime() > Date.now()
+      ) {
+        throw new Error("Prompt delivery retry backoff is active");
+      }
+      const attempts = Number(attempt.attempts) + 1;
+      if (attempts > 5) {
+        throw new Error("Prompt delivery retry limit reached");
+      }
+
+      const task = this.database.db
+        .prepare(`SELECT id, project_id, agent_id, working_dir FROM tasks WHERE id=?`)
+        .get(String(envelope.task_id)) as
+        | { id: string; project_id: string; agent_id: string | null; working_dir: string }
+        | undefined;
+      if (!task) {
+        throw new Error("Prompt delivery task not found");
+      }
+      if (
+        task.project_id !== String(envelope.project_id) ||
+        task.agent_id !== String(envelope.agent_id)
+      ) {
+        throw new Error("Prompt envelope identity no longer matches the task");
+      }
+      const route = this.verifyDispatch({
+        projectId: String(envelope.project_id),
+        chatConnectionId: String(envelope.chat_connection_id),
+        agentId: String(envelope.agent_id),
+        taskId: task.id,
+        executionId: String(envelope.execution_id),
+        promptId,
+        promptVersion: String(envelope.prompt_version),
+        workingDir: task.working_dir,
+      });
+      if (!route.allowed) {
+        throw new Error(`Prompt delivery retry routing denied: ${route.code}`);
+      }
+
+      this.database.transaction(() => {
+        const now = nowIso();
+        const idempotencyKey = `retry:${generateId("delivery")}`;
+        const deliveryId = generateId("delivery");
+        this.database.db
+          .prepare(
+            `INSERT INTO prompt_delivery_attempts
+             (delivery_id,prompt_id,state,attempts,idempotency_key,acknowledgment_id,
+              acknowledgment_hash,dispatch_started_at,acknowledged_at,created_at,updated_at,sanitized_error)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+          )
+          .run(
+            deliveryId,
+            promptId,
+            "pending",
+            attempts,
+            idempotencyKey,
+            null,
+            null,
+            null,
+            null,
+            now,
+            now,
+            null,
+          );
+      });
+
+      if (!dispatcher) {
+        this.completePromptDelivery(promptId, {
+          dispatched: false,
+          acknowledged: false,
+          sanitizedError: "No authorized transport dispatcher",
+        });
+        throw new Error("No authorized transport dispatcher");
+      }
+
+      this.beginPromptDelivery(promptId);
+      let result: PromptDeliveryDispatchResult;
+      try {
+        result = await dispatcher(envelope);
+      } catch (err) {
+        result = {
+          dispatched: false,
+          acknowledged: false,
+          sanitizedError: err instanceof Error ? err.message : "Transport dispatch failed",
+        };
+      }
+      return this.completePromptDelivery(promptId, result);
+    })();
   }
 
   public verifyDispatch(
@@ -441,25 +647,45 @@ export class RoutingService {
         .prepare(`SELECT id FROM tasks WHERE id = ?`)
         .get(input.taskId);
       if (taskExists) {
-        this.database.db
-          .prepare(
-            `INSERT OR REPLACE INTO execution_routing_context
-             (execution_id,task_id,project_id,chat_connection_id,binding_id,agent_id,routing_policy,prompt_id,prompt_version,working_dir,created_at)
-             VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-          )
-          .run(
-            executionId,
-            input.taskId,
-            input.projectId,
-            input.chatConnectionId,
-            String(binding.binding_id),
-            String(input.agentId),
-            String(binding.routing_policy),
-            promptId,
-            promptVersion,
-            String(auth.resolvedRealpath),
-            now,
-          );
+        const existingContext = this.database.db
+          .prepare(`SELECT * FROM execution_routing_context WHERE execution_id=?`)
+          .get(executionId) as Record<string, unknown> | undefined;
+        if (existingContext) {
+          const contextMatches =
+            String(existingContext.task_id) === input.taskId &&
+            String(existingContext.project_id) === input.projectId &&
+            String(existingContext.chat_connection_id) === input.chatConnectionId &&
+            String(existingContext.binding_id) === String(binding.binding_id) &&
+            String(existingContext.agent_id) === input.agentId &&
+            String(existingContext.prompt_id) === promptId &&
+            String(existingContext.prompt_version) === promptVersion &&
+            String(existingContext.working_dir) === String(auth.resolvedRealpath);
+          if (!contextMatches) {
+            throw new Error(
+              "Execution routing context is immutable; conflicting identity rejected",
+            );
+          }
+        } else {
+          this.database.db
+            .prepare(
+              `INSERT INTO execution_routing_context
+               (execution_id,task_id,project_id,chat_connection_id,binding_id,agent_id,routing_policy,prompt_id,prompt_version,working_dir,created_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+            )
+            .run(
+              executionId,
+              input.taskId,
+              input.projectId,
+              input.chatConnectionId,
+              String(binding.binding_id),
+              String(input.agentId),
+              String(binding.routing_policy),
+              promptId,
+              promptVersion,
+              String(auth.resolvedRealpath),
+              now,
+            );
+        }
       }
       this.auditLog.record({
         actor: "runtime",

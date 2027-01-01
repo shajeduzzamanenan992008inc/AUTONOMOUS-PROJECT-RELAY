@@ -139,6 +139,52 @@ AUTONOMOUS-PROJECT-RELAY/
 | [docs/AGENT_AND_MCP_VERIFICATION_REPORT.md](docs/AGENT_AND_MCP_VERIFICATION_REPORT.md) | MCP and coding-agent verification. |
 | [docs/WINDOWS_RELEASE_READINESS_AUDIT.md](docs/WINDOWS_RELEASE_READINESS_AUDIT.md) | Windows packaging and signing status. |
 | [docs/FINAL_COMPLETION_RECALCULATION.md](docs/FINAL_COMPLETION_RECALCULATION.md) | Strict evidence-based completion percentage. |
+| [docs/MISSION_2027_01_03_BASELINE.md](docs/MISSION_2027_01_03_BASELINE.md) | 2027-01-03 mission baseline and change safety. |
+| [docs/PROMPT_DELIVERY_INTEGRITY_AUDIT.md](docs/PROMPT_DELIVERY_INTEGRITY_AUDIT.md) | Prompt queue, dispatch, acknowledgement and recovery evidence. |
+| [docs/IMMUTABLE_RECORDS_AUDIT.md](docs/IMMUTABLE_RECORDS_AUDIT.md) | Prompt and execution record immutability evidence. |
+| [docs/PROJECT_ROUTING_SECURITY_AUDIT.md](docs/PROJECT_ROUTING_SECURITY_AUDIT.md) | Project-isolated routing security evidence. |
+| [docs/COMPLETE_REPOSITORY_AUDIT_2027_01_03.md](docs/COMPLETE_REPOSITORY_AUDIT_2027_01_03.md) | Complete repository source audit. |
+| [docs/DASHBOARD_ACCEPTANCE_2027_01_03.md](docs/DASHBOARD_ACCEPTANCE_2027_01_03.md) | Twelve-section dashboard acceptance. |
+| [docs/AGENT_ADAPTER_VERIFICATION_2027_01_03.md](docs/AGENT_ADAPTER_VERIFICATION_2027_01_03.md) | Agent adapter and live-provider verification. |
+| [docs/NOTIFICATION_ACCEPTANCE_2027_01_03.md](docs/NOTIFICATION_ACCEPTANCE_2027_01_03.md) | Notification channel acceptance. |
+| [docs/DATABASE_SECURITY_RECOVERY_AUDIT.md](docs/DATABASE_SECURITY_RECOVERY_AUDIT.md) | Database, security and recovery evidence. |
+| [docs/WINDOWS_RELEASE_READINESS_2027_01_03.md](docs/WINDOWS_RELEASE_READINESS_2027_01_03.md) | Windows release readiness. |
+| [docs/PERFORMANCE_RELIABILITY_REPORT_2027_01_03.md](docs/PERFORMANCE_RELIABILITY_REPORT_2027_01_03.md) | Performance and reliability smoke evidence. |
+| [docs/CURRENT_SYSTEM_STATUS_2027_01_03.md](docs/CURRENT_SYSTEM_STATUS_2027_01_03.md) | Current implementation and blocker status. |
+| [docs/CROSS_PLATFORM_CI_VERIFICATION_2027_01_03.md](docs/CROSS_PLATFORM_CI_VERIFICATION_2027_01_03.md) | Local and remote CI evidence. |
+| [docs/MASTER_REQUIREMENT_TRACEABILITY_2027_01_03.md](docs/MASTER_REQUIREMENT_TRACEABILITY_2027_01_03.md) | Strict mission requirement matrix. |
+| [docs/FINAL_MISSION_COMPLETION_REPORT_2027_01_03.md](docs/FINAL_MISSION_COMPLETION_REPORT_2027_01_03.md) | Final mission verdict and score. |
+| [docs/ULTIMATE_PROJECT_ARCHITECTURE.md](docs/ULTIMATE_PROJECT_ARCHITECTURE.md) | Ultimate approved architecture and component responsibilities. |
+| [docs/COMPLETE_REPOSITORY_INVENTORY.md](docs/COMPLETE_REPOSITORY_INVENTORY.md) | Complete workspace and operational inventory. |
+| [docs/COMPLETE_MODULE_IMPLEMENTATION_STATUS.md](docs/COMPLETE_MODULE_IMPLEMENTATION_STATUS.md) | Module implementation and verification status. |
+| [docs/PROJECT_REQUIREMENTS_CATALOG.md](docs/PROJECT_REQUIREMENTS_CATALOG.md) | Requirement category catalog. |
+| [docs/PROJECT_ISOLATED_ROUTING_FINAL_AUDIT.md](docs/PROJECT_ISOLATED_ROUTING_FINAL_AUDIT.md) | Project-isolated routing final audit. |
+| [docs/PROMPT_DELIVERY_FINAL_VERIFICATION.md](docs/PROMPT_DELIVERY_FINAL_VERIFICATION.md) | Prompt delivery final verification. |
+| [docs/IMMUTABLE_RECORDS_FINAL_VERIFICATION.md](docs/IMMUTABLE_RECORDS_FINAL_VERIFICATION.md) | Prompt and execution record immutability. |
+| [docs/MCP_INTEGRATION_FINAL_REPORT.md](docs/MCP_INTEGRATION_FINAL_REPORT.md) | MCP integration final status. |
+| [docs/AGENT_ADAPTER_FINAL_REPORT.md](docs/AGENT_ADAPTER_FINAL_REPORT.md) | Coding-agent adapter final status. |
+| [docs/DASHBOARD_FINAL_ACCEPTANCE.md](docs/DASHBOARD_FINAL_ACCEPTANCE.md) | Dashboard acceptance status. |
+| [docs/EXECUTION_AND_RECOVERY_FINAL_AUDIT.md](docs/EXECUTION_AND_RECOVERY_FINAL_AUDIT.md) | Execution and recovery final audit. |
+| [docs/SECURITY_FINAL_AUDIT.md](docs/SECURITY_FINAL_AUDIT.md) | Security final audit. |
+| [docs/NOTIFICATION_FINAL_ACCEPTANCE.md](docs/NOTIFICATION_FINAL_ACCEPTANCE.md) | Notification final acceptance. |
+| [docs/DATABASE_INTEGRITY_FINAL_AUDIT.md](docs/DATABASE_INTEGRITY_FINAL_AUDIT.md) | Database integrity final audit. |
+| [docs/WINDOWS_DESKTOP_RELEASE_REPORT.md](docs/WINDOWS_DESKTOP_RELEASE_REPORT.md) | Windows desktop release status. |
+| [docs/PERFORMANCE_RELIABILITY_FINAL_REPORT.md](docs/PERFORMANCE_RELIABILITY_FINAL_REPORT.md) | Performance and reliability final report. |
+| [docs/CROSS_PLATFORM_CI_FINAL_REPORT.md](docs/CROSS_PLATFORM_CI_FINAL_REPORT.md) | Cross-platform CI final status. |
+| [docs/END_TO_END_TEST_REPORT.md](docs/END_TO_END_TEST_REPORT.md) | End-to-end test evidence. |
+| [docs/EXTERNAL_DEPENDENCY_STATUS.md](docs/EXTERNAL_DEPENDENCY_STATUS.md) | External dependency and blocker status. |
+| [docs/ULTIMATE_PROJECT_COMPLETION_REPORT.md](docs/ULTIMATE_PROJECT_COMPLETION_REPORT.md) | Ultimate project completion report. |
+| [docs/PROMPT_DELIVERY_INTEGRITY_AUDIT.md](docs/PROMPT_DELIVERY_INTEGRITY_AUDIT.md) | Prompt delivery lifecycle, acknowledgement and retry evidence. |
+| [docs/IMMUTABLE_EXECUTION_RECORDS_AUDIT.md](docs/IMMUTABLE_EXECUTION_RECORDS_AUDIT.md) | Immutable prompt and routing record evidence. |
+| [docs/PROJECT_ISOLATED_ROUTING_SECURITY_AUDIT.md](docs/PROJECT_ISOLATED_ROUTING_SECURITY_AUDIT.md) | Project-isolated routing and process-spawn audit. |
+| [docs/FULL_DASHBOARD_ACCEPTANCE_REPORT.md](docs/FULL_DASHBOARD_ACCEPTANCE_REPORT.md) | Twelve-section dashboard acceptance status. |
+| [docs/MCP_AND_AGENT_ADAPTER_VERIFICATION.md](docs/MCP_AND_AGENT_ADAPTER_VERIFICATION.md) | MCP and agent capability evidence. |
+| [docs/NOTIFICATION_SYSTEM_ACCEPTANCE.md](docs/NOTIFICATION_SYSTEM_ACCEPTANCE.md) | Notification and desktop timeout evidence. |
+| [docs/DATABASE_AND_RECOVERY_AUDIT.md](docs/DATABASE_AND_RECOVERY_AUDIT.md) | Migration, backup and recovery evidence. |
+| [docs/WINDOWS_RELEASE_READINESS.md](docs/WINDOWS_RELEASE_READINESS.md) | Windows release readiness status. |
+| [docs/PERFORMANCE_AND_RELIABILITY_REPORT.md](docs/PERFORMANCE_AND_RELIABILITY_REPORT.md) | Reproducible smoke performance evidence. |
+| [docs/CROSS_PLATFORM_QUALITY_REPORT.md](docs/CROSS_PLATFORM_QUALITY_REPORT.md) | Windows/Ubuntu quality gate evidence. |
+| [docs/FINAL_VERIFIED_COMPLETION_REPORT.md](docs/FINAL_VERIFIED_COMPLETION_REPORT.md) | Strict final mission score and verdict. |
 
 ## Not Yet True (Do Not Assume)
 

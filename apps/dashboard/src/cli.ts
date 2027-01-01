@@ -16,7 +16,12 @@ import {
   ReviewEngine,
   startRelayApiServer,
 } from "@relay/autonomy";
-import { createLocalRuntime } from "@relay/local-runtime";
+import {
+  createLocalRuntime,
+  setSecureSecret,
+  getSecureSecret,
+  deleteSecureSecret,
+} from "@relay/local-runtime";
 
 export interface RelayDashboardOptions {
   dbPath?: string;
@@ -56,7 +61,14 @@ export async function createRelayDashboard(options: RelayDashboardOptions = {}) 
   const requirements = new RequirementRegistry(runtime.database);
   const reviews = new ReviewEngine(runtime, requirements);
   const prompts = new PromptRegistry(runtime.database);
-  const notifications = new NotificationService(runtime, { env });
+  const notifications = new NotificationService(runtime, {
+    env,
+    telegramCredentialStore: {
+      setSecret: setSecureSecret,
+      getSecret: getSecureSecret,
+      deleteSecret: deleteSecureSecret,
+    },
+  });
   notifications.attachToRuntime();
   const orchestrator = new AutonomousOrchestrator({
     runtime,
@@ -70,6 +82,7 @@ export async function createRelayDashboard(options: RelayDashboardOptions = {}) 
   const api = await startRelayApiServer({
     runtime,
     registry,
+    pipeline,
     orchestrator,
     requirements,
     reviews,

@@ -11,6 +11,7 @@ import {
 import {
   collectGitDiff,
   sanitizeUntrustedOutput,
+  sha256Hex,
   type AcceptanceEvaluationItem,
   type LocalRuntime,
   type StoredEvidence,
@@ -293,6 +294,13 @@ export class TaskExecutionPipeline {
       },
     );
     if (!routing.allowed) {
+      if (promptId) {
+        this.runtime.routing.completePromptDelivery(promptId, {
+          dispatched: false,
+          acknowledged: false,
+          sanitizedError: sanitizeUntrustedOutput(routing.reason, 512).text,
+        });
+      }
       const failed = this.runtime.engine.failTask(
         taskId,
         {
@@ -325,6 +333,13 @@ export class TaskExecutionPipeline {
       const reason = desiredAgentId
         ? `Requested agent '${desiredAgentId}' is unavailable, busy, or unconfigured`
         : "No coding agent is currently available on this host";
+      if (promptId) {
+        this.runtime.routing.completePromptDelivery(promptId, {
+          dispatched: false,
+          acknowledged: false,
+          sanitizedError: sanitizeUntrustedOutput(reason, 512).text,
+        });
+      }
       const failed = this.runtime.engine.failTask(
         taskId,
         {
@@ -347,6 +362,35 @@ export class TaskExecutionPipeline {
         blockedByDependencies: false,
         selectedAgentId: desiredAgentId,
       };
+    }
+
+    if (promptId) {
+      try {
+        this.runtime.routing.beginPromptDelivery(promptId);
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : "Prompt delivery could not dispatch";
+        this.runtime.routing.completePromptDelivery(promptId, {
+          dispatched: false,
+          acknowledged: false,
+          sanitizedError: sanitizeUntrustedOutput(reason, 512).text,
+        });
+        const failed = this.runtime.engine.failTask(
+          taskId,
+          {
+            kind: "provider_unavailable",
+            message: reason,
+            classifiedAt: new Date().toISOString(),
+          },
+          { applyRetryPolicy: false },
+        );
+        return {
+          task: failed,
+          dispatched: false,
+          requiresApproval: false,
+          blockedByDependencies: false,
+          selectedAgentId: adapter.id,
+        };
+      }
     }
 
     const prompt = this.buildPrompt(task);
@@ -394,6 +438,26 @@ export class TaskExecutionPipeline {
 
     const finishedAt = new Date().toISOString();
     const durationMs = Math.max(0, Date.now() - startMs);
+
+    if (promptId) {
+      const acknowledged = report.status === "completed";
+      const acknowledgmentPayload = JSON.stringify({
+        taskId,
+        executionId: report.sessionId ?? executionId ?? null,
+        status: report.status,
+        exitCode: report.exitCode,
+        signal: report.signal,
+      });
+      this.runtime.routing.completePromptDelivery(promptId, {
+        dispatched: true,
+        acknowledged,
+        acknowledgmentId: report.sessionId ?? executionId ?? taskId,
+        acknowledgmentHash: sha256Hex(acknowledgmentPayload),
+        sanitizedError: acknowledged
+          ? undefined
+          : sanitizeUntrustedOutput(report.errorMessage ?? report.summary, 512).text,
+      });
+    }
 
     // Check if task was cancelled externally while the process ran.
     const latestTask = this.runtime.engine.getTaskOrThrow(taskId);
