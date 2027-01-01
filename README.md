@@ -129,6 +129,16 @@ AUTONOMOUS-PROJECT-RELAY/
 | [docs/ULTIMATE_FINAL_E2E_REPORT.md](docs/ULTIMATE_FINAL_E2E_REPORT.md) | End-to-end acceptance matrix. |
 | [docs/ULTIMATE_100_PERCENT_COMPLETION_REPORT.md](docs/ULTIMATE_100_PERCENT_COMPLETION_REPORT.md) | Conservative ultimate completion verdict. |
 | [docs/ULTIMATE_USER_ACTION_CHECKLIST.md](docs/ULTIMATE_USER_ACTION_CHECKLIST.md) | Exact remaining user actions. |
+| [docs/REPOSITORY_AUDIT_BASELINE.md](docs/REPOSITORY_AUDIT_BASELINE.md) | Repository and remote baseline for CI recovery. |
+| [docs/CI_FAILURE_ROOT_CAUSE_REPORT.md](docs/CI_FAILURE_ROOT_CAUSE_REPORT.md) | Cross-platform contracts resolution root cause and repair. |
+| [docs/CI_RECOVERY_VERIFICATION_REPORT.md](docs/CI_RECOVERY_VERIFICATION_REPORT.md) | Local CI evidence and remote CI status. |
+| [docs/REPOSITORY_WIDE_SOURCE_AUDIT.md](docs/REPOSITORY_WIDE_SOURCE_AUDIT.md) | Repository-wide implementation audit. |
+| [docs/REPOSITORY_WIDE_REQUIREMENT_TRACEABILITY.md](docs/REPOSITORY_WIDE_REQUIREMENT_TRACEABILITY.md) | Strict requirement scoring matrix. |
+| [docs/SECURITY_AND_RECOVERY_AUDIT.md](docs/SECURITY_AND_RECOVERY_AUDIT.md) | Security and recovery verification. |
+| [docs/DASHBOARD_ACCEPTANCE_AUDIT.md](docs/DASHBOARD_ACCEPTANCE_AUDIT.md) | Dashboard API and browser acceptance status. |
+| [docs/AGENT_AND_MCP_VERIFICATION_REPORT.md](docs/AGENT_AND_MCP_VERIFICATION_REPORT.md) | MCP and coding-agent verification. |
+| [docs/WINDOWS_RELEASE_READINESS_AUDIT.md](docs/WINDOWS_RELEASE_READINESS_AUDIT.md) | Windows packaging and signing status. |
+| [docs/FINAL_COMPLETION_RECALCULATION.md](docs/FINAL_COMPLETION_RECALCULATION.md) | Strict evidence-based completion percentage. |
 
 ## Not Yet True (Do Not Assume)
 

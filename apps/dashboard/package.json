@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "main": "dist/cli.js",
+  "types": "src/cli.ts",
   "bin": {
     "relay-dashboard": "dist/cli.js"
   },

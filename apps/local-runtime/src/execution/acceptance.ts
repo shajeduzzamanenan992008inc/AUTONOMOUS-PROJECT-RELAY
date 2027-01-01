@@ -163,6 +163,14 @@ export function evaluateAcceptanceCriteria(
           detail: result.detail ?? (result.satisfied ? "Satisfied" : "Not satisfied"),
         };
       }
+      default: {
+        return {
+          criterionId: criterion.id,
+          kind: criterion.kind,
+          satisfied: false,
+          detail: "Unsupported acceptance criterion kind",
+        };
+      }
     }
   });
 

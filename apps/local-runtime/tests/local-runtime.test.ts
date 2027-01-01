@@ -2,7 +2,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { TaskMode, TaskRiskLevel, TaskStatus, WorkflowStatus } from "@relay/contracts";
+import {
+  TaskMode,
+  TaskRiskLevel,
+  TaskStatus,
+  WorkflowStatus,
+  type AcceptanceCriterion,
+  type TaskEvidence,
+} from "@relay/contracts";
 import {
   AuthorizationError,
   DatabaseError,
@@ -10,6 +17,7 @@ import {
   SupervisorError,
   UnsupportedWindowsExecutableError,
   createLocalRuntime,
+  evaluateAcceptanceCriteria,
   isPathWithin,
   isProcessAlive,
   resolveDirectExecutableLaunch,
@@ -102,6 +110,22 @@ describe("Local Runtime Core (Phase 1)", () => {
   afterEach(() => {
     runtime.close();
     fs.rmSync(tempRoot, { recursive: true, force: true });
+  });
+
+  it("rejects unsupported acceptance criterion kinds fail closed", () => {
+    const unknownCriteria = [
+      { id: "unknown-kind", kind: "unsupported", params: {} },
+    ] as unknown as readonly AcceptanceCriterion[];
+    const result = evaluateAcceptanceCriteria(unknownCriteria, {
+      exitCode: 0,
+      evidence: {} as TaskEvidence,
+      workingDirRealpath: projectDir,
+    });
+
+    expect(result.allSatisfied).toBe(false);
+    expect(result.items).toHaveLength(1);
+    expect(result.items[0]?.satisfied).toBe(false);
+    expect(result.items[0]?.detail).toBe("Unsupported acceptance criterion kind");
   });
 
   describe("SQLite database & migrations", () => {
