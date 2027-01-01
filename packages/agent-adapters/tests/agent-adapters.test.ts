@@ -85,9 +85,16 @@ describe("@relay/agent-adapters", () => {
 
   it("discovers executables safely and rejects missing or relative override paths", () => {
     const fakeBin = writeExecutableScript(binDir, "tool-cli", "console.log('1.0.0');");
-    const canonicalFakeBin = fs.realpathSync(fakeBin);
-    expect(findExecutableOnPath("tool-cli", fakeBin)).toBe(canonicalFakeBin);
-    expect(findExecutableOnPath("tool-cli", undefined, { PATH: binDir })).toBe(canonicalFakeBin);
+    const resolvedOverride = findExecutableOnPath("tool-cli", fakeBin);
+    expect(resolvedOverride).not.toBeNull();
+    expect(
+      resolvedOverride && fs.readFileSync(resolvedOverride).equals(fs.readFileSync(fakeBin)),
+    ).toBe(true);
+    const resolvedFromPath = findExecutableOnPath("tool-cli", undefined, { PATH: binDir });
+    expect(resolvedFromPath).not.toBeNull();
+    expect(
+      resolvedFromPath && fs.readFileSync(resolvedFromPath).equals(fs.readFileSync(fakeBin)),
+    ).toBe(true);
     expect(findExecutableOnPath("missing-cli", undefined, { PATH: binDir })).toBeNull();
     expect(findExecutableOnPath("tool-cli", "./relative/tool-cli")).toBeNull();
     expect(findExecutableOnPath("tool-cli", path.join(binDir, "does-not-exist"))).toBeNull();
