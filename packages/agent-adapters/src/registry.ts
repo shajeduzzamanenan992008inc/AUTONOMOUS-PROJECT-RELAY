@@ -24,6 +24,7 @@ export interface AgentRegistryEntry {
 
 export class AgentRegistry {
   private readonly entries = new Map<AgentId, AgentRegistryEntry>();
+  private readonly disabled = new Set<AgentId>();
 
   constructor(adapters: readonly CodingAgentAdapter[] = []) {
     for (const adapter of adapters) {
@@ -37,6 +38,18 @@ export class AgentRegistry {
       probe: null,
       busyTaskId: null,
     });
+  }
+
+  public setEnabled(agentId: AgentId, enabled: boolean): void {
+    if (enabled) {
+      this.disabled.delete(agentId);
+    } else {
+      this.disabled.add(agentId);
+    }
+  }
+
+  public isEnabled(agentId: AgentId): boolean {
+    return !this.disabled.has(agentId);
   }
 
   public get(agentId: AgentId): CodingAgentAdapter | undefined {
@@ -59,7 +72,12 @@ export class AgentRegistry {
 
   public listAvailable(): AgentProbeResult[] {
     return [...this.entries.values()]
-      .filter((entry) => entry.probe?.status === "AVAILABLE" && entry.busyTaskId === null)
+      .filter(
+        (entry) =>
+          !this.disabled.has(entry.adapter.id) &&
+          entry.probe?.status === "AVAILABLE" &&
+          entry.busyTaskId === null,
+      )
       .map((entry) => entry.probe!)
       .filter(Boolean);
   }
@@ -187,6 +205,7 @@ export class AgentRegistry {
       const preferred = this.entries.get(criteria.preferredAgentId);
       if (
         preferred &&
+        this.isEnabled(preferred.adapter.id) &&
         preferred.probe?.status === "AVAILABLE" &&
         preferred.busyTaskId === null &&
         this.matchesCapabilities(preferred.adapter.capabilities, criteria)
@@ -198,6 +217,7 @@ export class AgentRegistry {
 
     for (const entry of this.entries.values()) {
       if (
+        this.isEnabled(entry.adapter.id) &&
         entry.probe?.status === "AVAILABLE" &&
         entry.busyTaskId === null &&
         this.matchesCapabilities(entry.adapter.capabilities, criteria)

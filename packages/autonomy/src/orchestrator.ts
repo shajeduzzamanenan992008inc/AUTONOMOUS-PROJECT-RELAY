@@ -787,10 +787,26 @@ export class AutonomousOrchestrator {
     const description =
       requirement.description.trim().length > 0 ? requirement.description : requirement.title;
 
+    let resolvedAgentId = state.checkpoint.preferredAgentId ?? null;
+    if (!resolvedAgentId) {
+      const bindings = this.runtime.routing
+        .listBindings(state.projectId)
+        .filter((binding) => Number(binding.enabled) === 1);
+      if (bindings.length === 1) {
+        const binding = bindings[0];
+        if (
+          binding.routing_policy === "exclusive" ||
+          (binding.routing_policy === "manual_confirm" && state.status === "awaiting_approval")
+        ) {
+          resolvedAgentId = String(binding.agent_id) as AgentId;
+        }
+      }
+    }
+
     const task = this.runtime.engine.createTask(
       {
         projectId: state.projectId,
-        agentId: state.checkpoint.preferredAgentId ?? null,
+        agentId: resolvedAgentId,
         mode: state.mode,
         title: requirement.title.slice(0, 200),
         description: `${description}\nRequirement ID: ${requirement.id}\nScope: ${requirement.scope}`,

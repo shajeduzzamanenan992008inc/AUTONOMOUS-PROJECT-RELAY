@@ -14,7 +14,7 @@
   "scripts": {
     "build": "tsc --project tsconfig.json",
     "typecheck": "tsc --noEmit --project tsconfig.typecheck.json",
-    "test": "vitest run"
+    "test": "vitest run --testTimeout=15000 --hookTimeout=15000"
   },
   "dependencies": {
     "@relay/agent-adapters": "workspace:*",

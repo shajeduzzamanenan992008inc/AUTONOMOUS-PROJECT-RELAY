@@ -12,6 +12,11 @@ export default tseslint.config(
       "public/**",
       "package-lock.json",
       "bun.lock",
+      // Vendored third-party Zod sources (840 files, tracked under packages/contracts/zod).
+      // Not first-party code; formatting/linting them is out of scope (see D0 report).
+      "packages/contracts/zod/**",
+      // Generated TypeScript declaration artifacts committed next to contracts sources.
+      "packages/contracts/src/*.d.ts",
     ],
   },
   js.configs.recommended,

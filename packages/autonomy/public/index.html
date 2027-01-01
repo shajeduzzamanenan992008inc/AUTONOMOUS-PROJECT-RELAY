@@ -57,6 +57,21 @@
       .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
       .grid2 label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
       .full { grid-column: 1 / -1; }
+      nav { display: flex; gap: 6px; flex-wrap: wrap; padding: 8px 20px; border-bottom: 1px solid var(--border); background: #12151b; }
+      nav button { min-height: 34px; }
+      nav button.active { border-color: var(--accent); color: #fff; }
+      main.view-overview-only section:not([data-view="overview"]),
+      main.view-connections-only section:not([data-view="connections"]),
+      main.view-agents-only section:not([data-view="agents"]),
+      main.view-routing-only section:not([data-view="routing"]),
+      main.view-relay-only section:not([data-view="relay"]),
+      main.view-monitor-only section:not([data-view="monitor"]),
+      main.view-reports-only section:not([data-view="reports"]),
+      main.view-control-only section:not([data-view="control"]),
+      main.view-recovery-only section:not([data-view="recovery"]),
+      main.view-notifications-only section:not([data-view="notifications"]),
+      main.view-security-only section:not([data-view="security"]),
+      main.view-settings-only section:not([data-view="settings"]) { display: none; }
     </style>
   </head>
   <body>
@@ -67,14 +82,27 @@
       <button id="refresh">Refresh</button>
       <span id="status" class="muted">Not connected</span>
     </header>
-
+    <nav aria-label="Dashboard sections">
+      <button type="button" class="active" data-view-target="overview">Overview</button>
+      <button type="button" data-view-target="connections">Connection Center</button>
+      <button type="button" data-view-target="agents">AI Agent Manager</button>
+      <button type="button" data-view-target="routing">Agent Routing</button>
+      <button type="button" data-view-target="relay">Prompt Relay</button>
+      <button type="button" data-view-target="monitor">Execution Monitor</button>
+      <button type="button" data-view-target="reports">Responses & Reports</button>
+      <button type="button" data-view-target="control">Execution Control</button>
+      <button type="button" data-view-target="recovery">Recovery & Events</button>
+      <button type="button" data-view-target="notifications">Notifications</button>
+      <button type="button" data-view-target="security">Security & Permissions</button>
+      <button type="button" data-view-target="settings">System Settings</button>
+    </nav>
     <main>
-      <section>
+      <section data-view="overview">
         <h2>Runtime Overview</h2>
         <div id="overview" class="muted">Connect with the runtime access token to load state.</div>
       </section>
 
-      <section>
+      <section data-view="overview">
         <h2>Projects</h2>
         <table>
           <thead><tr><th>ID</th><th>Name</th><th>Status</th><th>Path</th></tr></thead>
@@ -90,7 +118,7 @@
         <div class="row"><button class="primary" id="authorize">Authorize</button></div>
       </section>
 
-      <section>
+      <section data-view="control">
         <h2>Autonomous Orchestrator</h2>
         <div class="grid2">
           <label class="full">Project ID<input id="orchProject" placeholder="project_..." /></label>
@@ -108,16 +136,16 @@
         <div id="orchState" class="muted">No orchestrator state loaded.</div>
       </section>
 
-      <section>
+      <section data-view="monitor">
         <h2>Tasks</h2>
         <table>
-          <thead><tr><th>ID</th><th>Title</th><th>Status</th><th>Attempts</th></tr></thead>
+          <thead><tr><th>ID</th><th>Title</th><th>Status</th><th>Attempts</th><th>Action</th></tr></thead>
           <tbody id="tasks"></tbody>
         </table>
         <div id="taskDetail"></div>
       </section>
 
-      <section>
+      <section data-view="reports">
         <h2>Verified Progress &amp; Requirements</h2>
         <div class="row">
           <span>Project</span><input id="reqProject" placeholder="project_..." />
@@ -138,8 +166,10 @@
         <div class="row"><button id="addRequirement">Add requirement</button></div>
       </section>
 
-      <section>
+      <section data-view="reports">
         <h2>Approval Center &amp; Pending Reviews</h2>
+        <h3>Response &amp; Report Center</h3>
+        <table><thead><tr><th>Task</th><th>Project</th><th>Agent</th><th>Status</th><th>Evidence</th></tr></thead><tbody id="reports"></tbody></table>
         <div id="pendingReviews" class="muted">No pending reviews loaded.</div>
         <h2 style="margin-top: 12px">Submit External Review</h2>
         <div class="grid2">
@@ -151,12 +181,12 @@
         <div id="reviewResult" class="muted"></div>
       </section>
 
-      <section>
+      <section data-view="notifications">
         <h2>Notification Settings</h2>
         <div class="grid2">
           <label>Desktop notifications<select id="nDesktop"><option value="true">ON</option><option value="false">OFF</option></select></label>
           <label>Desktop sound<select id="nSound"><option value="true">ON</option><option value="false">OFF</option></select></label>
-          <label>Sound volume (0-1)<input id="nVolume" type="number" min="0" max="1" step="0.1" value="0.7" /></label>
+          <label>Sound volume (0-100)<input id="nVolume" type="number" min="0" max="100" step="1" value="70" /></label>
           <label>Telegram notifications<select id="nTelegram"><option value="false">OFF</option><option value="true">ON</option></select></label>
           <label>Telegram chat ID<input id="nChat" /></label>
         </div>
@@ -172,20 +202,90 @@
         </table>
       </section>
 
-      <section>
+      <section data-view="agents">
         <h2>Agents</h2>
         <table>
-          <thead><tr><th>ID</th><th>Name</th><th>Status</th><th>Binary</th></tr></thead>
+          <thead><tr><th>ID</th><th>Name</th><th>Status</th><th>Binary</th><th>Action</th></tr></thead>
           <tbody id="agents"></tbody>
         </table>
         <h2 style="margin-top: 12px">Recent Events</h2>
         <pre id="events"></pre>
       </section>
+
+      <section data-view="connections">
+        <h2>Connection Center</h2>
+        <div class="grid2">
+          <label>Name<input id="connectionName" placeholder="Local MCP" /></label>
+          <label>Transport<select id="connectionTransport"><option>stdio</option><option>loopback_http</option><option>external_bridge</option></select></label>
+          <label>Auth mode<select id="connectionAuth"><option>none</option><option>bearer</option><option>mcp_profile</option></select></label>
+          <label>Endpoint<input id="connectionEndpoint" placeholder="http://127.0.0.1:3201" /></label>
+          <label>Secret reference<input id="connectionSecret" placeholder="env:RELAY_MCP_TOKEN" /></label>
+        </div>
+        <div class="row"><button class="primary" id="addConnection">Add profile</button></div>
+        <table><thead><tr><th>ID</th><th>Name</th><th>Transport</th><th>Status</th><th>Action</th></tr></thead><tbody id="connections"></tbody></table>
+      </section>
+
+      <section data-view="routing">
+        <h2>Project Agent Routing & Binding</h2>
+        <div class="grid2">
+          <label>Project ID<input id="bindingProject" placeholder="project_..." /></label>
+          <label>Connection ID<input id="bindingConnection" placeholder="connection_..." /></label>
+          <label>Agent ID<select id="bindingAgent"></select></label>
+          <label>Policy<select id="bindingPolicy"><option>exclusive</option><option>manual_confirm</option></select></label>
+        </div>
+        <div class="row"><button class="primary" id="addBinding">Create binding</button></div>
+        <table><thead><tr><th>Binding</th><th>Project</th><th>Connection</th><th>Agent</th><th>Policy</th><th>Enabled</th></tr></thead><tbody id="bindings"></tbody></table>
+      </section>
+
+      <section data-view="relay">
+        <h2>Prompt Relay Center</h2>
+        <div class="grid2">
+          <label>Project ID<input id="relayProject" /></label>
+          <label>Connection ID<input id="relayConnection" /></label>
+          <label>Agent ID<input id="relayAgent" /></label>
+          <label>Task ID<input id="relayTask" /></label>
+          <label class="full">Working directory<input id="relayDir" /></label>
+        </div>
+        <div class="row"><button class="primary" id="checkRoute">Verify effective route</button></div>
+        <pre id="routeResult" class="muted">No route verified.</pre>
+        <table><thead><tr><th>Prompt</th><th>Project</th><th>Agent</th><th>State</th><th>Received</th></tr></thead><tbody id="promptDeliveries"></tbody></table>
+      </section>
+
+      <section data-view="recovery">
+        <h2>Recovery & Event Center</h2>
+        <pre id="recoveryReport">No recovery report loaded.</pre>
+        <table><thead><tr><th>Time</th><th>Type</th><th>Details</th></tr></thead><tbody id="eventCenter"></tbody></table>
+      </section>
+
+      <section data-view="security">
+        <h2>Security & Permissions</h2>
+        <div id="securityStatus" class="muted">Loopback-only Bearer authentication active. No public bind.</div>
+        <table><thead><tr><th>Control</th><th>State</th></tr></thead><tbody id="securityTable"></tbody></table>
+      </section>
+
+      <section data-view="settings">
+        <h2>System Settings</h2>
+        <div class="grid2">
+          <label>Timeout (ms)<input id="settingTimeout" type="number" min="1000" value="300000" /></label>
+          <label>Retry limit<input id="settingRetry" type="number" min="0" max="20" value="2" /></label>
+          <label>Retention (days)<input id="settingRetention" type="number" min="1" value="30" /></label>
+          <label>Telemetry<select id="settingTelemetry"><option value="true">Enabled</option><option value="false">Disabled</option></select></label>
+        </div>
+        <div class="row"><button class="primary" id="saveSettings">Save settings</button></div>
+      </section>
     </main>
 
     <script>
-      const state = { token: localStorage.getItem("relayToken") || "", overview: null };
+      const state = { token: "", overview: null };
       const $ = (id) => document.getElementById(id);
+
+      document.querySelectorAll("[data-view-target]").forEach((button) => {
+        button.addEventListener("click", () => {
+          document.querySelectorAll("[data-view-target]").forEach((item) => item.classList.remove("active"));
+          button.classList.add("active");
+          document.querySelector("main").className = "view-" + button.dataset.viewTarget + "-only";
+        });
+      });
 
       function esc(value) {
         return String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -223,15 +323,32 @@
         ).join("") || '<tr><td colspan="4" class="muted">No authorized projects.</td></tr>';
         $("agents").innerHTML = (data.agents || []).map((a) =>
           "<tr><td>" + esc(a.id) + "</td><td>" + esc(a.displayName) + '</td><td><span class="pill ' +
-          (a.status === "probed" ? "ok" : "warn") + '">' + esc(a.status) + "</span></td><td>" + esc(a.binaryPath) + "</td></tr>"
-        ).join("") || '<tr><td colspan="4" class="muted">No agents registered.</td></tr>';
+          (a.status === "probed" ? "ok" : "warn") + '">' + esc(a.status) + "</span></td><td>" + esc(a.binaryPath) +
+          '</td><td><button data-agent-action="probe" data-agent-id="' + esc(a.id) + '">Probe</button> ' +
+          '<button data-agent-action="disable" data-agent-id="' + esc(a.id) + '">Disable</button> ' +
+          '<button data-agent-action="enable" data-agent-id="' + esc(a.id) + '">Enable</button></td></tr>'
+        ).join("") || '<tr><td colspan="5" class="muted">No agents registered.</td></tr>';
+        for (const button of document.querySelectorAll("[data-agent-action]")) {
+          button.addEventListener("click", async () => {
+            await api("/api/agents/" + encodeURIComponent(button.dataset.agentId) + "/" + button.dataset.agentAction, { method: "POST", body: {} });
+            await loadOverview();
+          });
+        }
 
         const tasks = await api("/api/tasks" + (state.projectFilter ? "?projectId=" + encodeURIComponent(state.projectFilter) : ""));
         $("tasks").innerHTML = tasks.tasks.map((t) =>
           '<tr data-task="' + esc(t.id) + '" style="cursor:pointer"><td>' + esc(t.id) + "</td><td>" + esc(t.title) +
           '</td><td><span class="pill ' + (t.status === "completed" ? "ok" : t.status === "failed" ? "bad" : "warn") +
-          '">' + esc(t.status) + "</span></td><td>" + esc(t.attemptCount) + "</td></tr>"
-        ).join("") || '<tr><td colspan="4" class="muted">No tasks yet.</td></tr>';
+          '">' + esc(t.status) + "</span></td><td>" + esc(t.attemptCount) +
+          '</td><td><button data-stop-task="' + esc(t.id) + '">Stop</button></td></tr>'
+        ).join("") || '<tr><td colspan="5" class="muted">No tasks yet.</td></tr>';
+        document.querySelectorAll("[data-stop-task]").forEach((button) => {
+          button.addEventListener("click", async (event) => {
+            event.stopPropagation();
+            await api("/api/tasks/" + encodeURIComponent(button.dataset.stopTask) + "/stop", { method: "POST", body: {} });
+            await loadOverview();
+          });
+        });
         document.querySelectorAll("[data-task]").forEach((row) => {
           row.addEventListener("click", () => loadTaskDetail(row.getAttribute("data-task")));
         });
@@ -306,6 +423,62 @@
         ).join("") || '<tr><td colspan="4" class="muted">No notification deliveries yet.</td></tr>';
       }
 
+      async function loadControlCenter() {
+        const connections = await api("/api/connections");
+        $("connections").innerHTML = connections.connections.map((c) =>
+          "<tr><td>" + esc(c.connection_id) + "</td><td>" + esc(c.name) + "</td><td>" + esc(c.transport) +
+          "</td><td>" + esc(c.last_test_status || (c.enabled ? "configured" : "disabled")) +
+          '</td><td><button data-test-connection="' + esc(c.connection_id) + '">Test</button></td></tr>'
+        ).join("") || '<tr><td colspan="5" class="muted">No connection profiles.</td></tr>';
+        for (const button of document.querySelectorAll("[data-test-connection]")) {
+          button.addEventListener("click", async () => {
+            await api("/api/connections/" + encodeURIComponent(button.dataset.testConnection) + "/test", { method: "POST", body: {} });
+            await loadControlCenter();
+          });
+        }
+
+        const bindings = await api("/api/bindings");
+        $("bindings").innerHTML = bindings.bindings.map((b) =>
+          "<tr><td>" + esc(b.binding_id) + "</td><td>" + esc(b.project_id) + "</td><td>" + esc(b.chat_connection_id) +
+          "</td><td>" + esc(b.agent_id) + "</td><td>" + esc(b.routing_policy) +
+          '</td><td><span class="pill ' + (b.enabled ? "ok" : "bad") + '">' + (b.enabled ? "ON" : "OFF") + "</span></td></tr>"
+        ).join("") || '<tr><td colspan="6" class="muted">No bindings.</td></tr>';
+
+        const agents = await api("/api/agents");
+        $("bindingAgent").innerHTML = agents.agents.map((a) =>
+          '<option value="' + esc(a.id) + '">' + esc(a.displayName) + "</option>"
+        ).join("");
+
+        const execution = await api("/api/executions");
+        $("events").textContent = JSON.stringify(execution.executions.slice(0, 50), null, 2);
+        const eventCenter = await api("/api/events");
+        $("eventCenter").innerHTML = eventCenter.events.slice(0, 100).map((e) =>
+          "<tr><td>" + esc(e.timestamp) + "</td><td>" + esc(e.type) + "</td><td>" + esc(e.details || "") + "</td></tr>"
+        ).join("") || '<tr><td colspan="3" class="muted">No events.</td></tr>';
+        const promptDeliveries = await api("/api/prompts");
+        $("promptDeliveries").innerHTML = promptDeliveries.deliveries.slice(0, 100).map((d) =>
+          "<tr><td>" + esc(d.prompt_id) + "</td><td>" + esc(d.project_id) + "</td><td>" + esc(d.agent_id) +
+          "</td><td>" + esc(d.state || d.validation_result) + "</td><td>" + esc(d.received_at) + "</td></tr>"
+        ).join("") || '<tr><td colspan="5" class="muted">No prompt deliveries.</td></tr>';
+        const reports = await api("/api/reports");
+        $("reports").innerHTML = reports.reports.slice(0, 100).map((r) =>
+          "<tr><td>" + esc(r.taskId) + "</td><td>" + esc(r.projectId) + "</td><td>" + esc(r.agentId || "-") +
+          "</td><td>" + esc(r.status) + "</td><td>" + esc(r.evidenceHash ? r.evidenceHash.slice(0, 12) : "none") + "</td></tr>"
+        ).join("") || '<tr><td colspan="5" class="muted">No verified reports.</td></tr>';
+        $("recoveryReport").textContent = JSON.stringify(state.overview?.recoveryReport ?? null, null, 2);
+        const settings = await api("/api/settings");
+        const s = settings.settings;
+        $("settingTimeout").value = s.timeoutMs?.value ?? 300000;
+        $("settingRetry").value = s.retryLimit?.value ?? 2;
+        $("settingRetention").value = s.retentionDays?.value ?? 30;
+        $("settingTelemetry").value = String(s.telemetryEnabled?.value ?? true);
+        $("securityTable").innerHTML =
+          '<tr><td>API bind</td><td><span class="pill ok">Loopback only</span></td></tr>' +
+          '<tr><td>Authorization</td><td><span class="pill ok">Bearer required</span></td></tr>' +
+          '<tr><td>Browser token storage</td><td><span class="pill ok">Session memory only</span></td></tr>' +
+          '<tr><td>Remote access</td><td><span class="pill warn">Disabled</span></td></tr>';
+      }
+
       async function refreshAll() {
         if (!state.token) return;
         try {
@@ -313,6 +486,7 @@
           await loadOverview();
           await loadReviews();
           await loadNotifications();
+          await loadControlCenter();
           const projectId = $("reqProject").value.trim();
           if (projectId) await loadProgress();
         } catch (err) {
@@ -322,7 +496,7 @@
 
       $("connect").addEventListener("click", async () => {
         state.token = $("token").value.trim();
-        localStorage.setItem("relayToken", state.token);
+        $("token").value = "";
         await refreshAll();
       });
       $("refresh").addEventListener("click", refreshAll);
@@ -356,6 +530,52 @@
         });
       }
 
+      $("addConnection").addEventListener("click", async () => {
+        try {
+          await api("/api/connections", { method: "POST", body: {
+            name: $("connectionName").value.trim(),
+            transport: $("connectionTransport").value,
+            authMode: $("connectionAuth").value,
+            endpoint: $("connectionEndpoint").value.trim() || undefined,
+            secretReference: $("connectionSecret").value.trim() || undefined,
+          }});
+          await loadControlCenter();
+        } catch (err) { alert(err.message); }
+      });
+      $("addBinding").addEventListener("click", async () => {
+        try {
+          await api("/api/bindings", { method: "POST", body: {
+            projectId: $("bindingProject").value.trim(),
+            chatConnectionId: $("bindingConnection").value.trim(),
+            agentId: $("bindingAgent").value,
+            routingPolicy: $("bindingPolicy").value,
+          }});
+          await loadControlCenter();
+        } catch (err) { alert(err.message); }
+      });
+      $("checkRoute").addEventListener("click", async () => {
+        try {
+          const d = await api("/api/bindings/effective-route", { method: "POST", body: {
+            projectId: $("relayProject").value.trim(),
+            chatConnectionId: $("relayConnection").value.trim(),
+            agentId: $("relayAgent").value.trim(),
+            taskId: $("relayTask").value.trim(),
+            workingDir: $("relayDir").value.trim(),
+          }});
+          $("routeResult").textContent = JSON.stringify(d.route, null, 2);
+        } catch (err) { $("routeResult").textContent = err.message; }
+      });
+      $("saveSettings").addEventListener("click", async () => {
+        try {
+          await api("/api/settings", { method: "PUT", body: {
+            timeoutMs: Number($("settingTimeout").value),
+            retryLimit: Number($("settingRetry").value),
+            retentionDays: Number($("settingRetention").value),
+            telemetryEnabled: $("settingTelemetry").value === "true",
+          }});
+          await loadControlCenter();
+        } catch (err) { alert(err.message); }
+      });
       $("loadProgress").addEventListener("click", async () => { try { await loadProgress(); await loadReviews(); } catch (err) { $("progressSummary").textContent = err.message; } });
       $("addRequirement").addEventListener("click", async () => {
         try {

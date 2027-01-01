@@ -1,4 +1,5 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import crypto from "node:crypto";
 import {
   CONTRACTS_VERSION,
   MCP_TOOL_REGISTRY,
@@ -193,6 +194,60 @@ export function createRelayMcpServer(deps: RelayMcpServerDependencies): McpServe
           return errorResult("unauthorized_project", projCheck.reason);
         }
 
+        if (!args.chatConnectionId || !args.agentId) {
+          recordMcpAudit(
+            runtime,
+            "submit_task",
+            projectId,
+            "denied",
+            "Project routing requires chatConnectionId and agentId",
+          );
+          return errorResult(
+            "policy_denied",
+            "MCP submit_task is blocked: chatConnectionId and agentId are required",
+          );
+        }
+
+        const requiredOp = args.riskLevel === "read" ? "read" : "write";
+        const workingDirCheck = runtime.authorization.verifyAccess(
+          projectId,
+          args.workingDir,
+          requiredOp,
+        );
+        if (!workingDirCheck.authorized) {
+          recordMcpAudit(
+            runtime,
+            "submit_task",
+            projectId,
+            "denied",
+            "Working directory is outside authorized project scope",
+          );
+          return errorResult(
+            "unauthorized_project",
+            "Working directory is outside authorized project scope",
+          );
+        }
+
+        const routePreview = runtime.routing.verifyDispatch({
+          projectId,
+          chatConnectionId: args.chatConnectionId,
+          agentId: args.agentId,
+          taskId: "task_preview",
+          promptId: args.promptId,
+          promptVersion: args.promptVersion,
+          workingDir: args.workingDir,
+        });
+        if (!routePreview.allowed) {
+          recordMcpAudit(
+            runtime,
+            "submit_task",
+            projectId,
+            "denied",
+            `Routing denied: ${routePreview.code}`,
+          );
+          return errorResult("policy_denied", `Routing denied: ${routePreview.reason}`);
+        }
+
         const riskLevel = mapEnumRisk(args.riskLevel);
         const task = runtime.engine.createTask(
           {
@@ -211,6 +266,40 @@ export function createRelayMcpServer(deps: RelayMcpServerDependencies): McpServe
           },
           { actor: "mcp_client", autoQueue: true },
         );
+
+        const promptId = args.promptId ?? `prompt_${crypto.randomUUID().replace(/-/g, "")}`;
+        const promptVersion = args.promptVersion ?? "1";
+        const executionId =
+          args.executionId ?? `execution_${crypto.randomUUID().replace(/-/g, "")}`;
+        const route = runtime.routing.verifyDispatch({
+          projectId,
+          chatConnectionId: args.chatConnectionId,
+          agentId: args.agentId,
+          taskId: task.id,
+          executionId,
+          promptId,
+          promptVersion,
+          workingDir: args.workingDir,
+        });
+        if (!route.allowed) {
+          runtime.engine.cancelTask(task.id, `Routing denied: ${route.code}`);
+          return errorResult("policy_denied", `Routing denied: ${route.reason}`);
+        }
+        runtime.routing.recordPromptEnvelope({
+          promptId,
+          promptVersion,
+          contentHash: `sha256:${crypto
+            .createHash("sha256")
+            .update(args.description ?? "")
+            .digest("hex")}`,
+          projectId,
+          chatConnectionId: args.chatConnectionId,
+          agentId: args.agentId,
+          bindingId: route.bindingId,
+          taskId: task.id,
+          executionId,
+          validationResult: "allowed",
+        });
 
         if (task.status === TaskStatus.Rejected) {
           recordMcpAudit(

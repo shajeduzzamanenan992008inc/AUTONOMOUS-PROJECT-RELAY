@@ -3,7 +3,7 @@ import fs from "node:fs";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { TaskMode, TaskStatus, type ProjectId, type TaskId } from "@relay/contracts";
+import { TaskMode, TaskStatus, type AgentId, type ProjectId, type TaskId } from "@relay/contracts";
 import type { AgentRegistry } from "@relay/agent-adapters";
 import {
   OrchestrationError,
@@ -235,6 +235,10 @@ export async function startRelayApiServer(
         const progress = requirements
           ? projects.map((p) => requirements.computeProgress(p.id))
           : [];
+        const taskCounts = runtime.database.db
+          .prepare(`SELECT status, COUNT(*) AS count FROM tasks GROUP BY status`)
+          .all() as Array<{ status: string; count: number }>;
+        const counts = Object.fromEntries(taskCounts.map((row) => [row.status, Number(row.count)]));
         sendJson(res, 200, {
           runtimeState: runtime.getLifecycleState(),
           schemaVersion: runtime.database.getSchemaVersion(),
@@ -245,6 +249,13 @@ export async function startRelayApiServer(
           notificationSettings: notifications?.getSettings() ?? null,
           pendingReviewCount: reviews?.listPendingExternalReviews().length ?? 0,
           recoveryReport: runtime.getLastRecoveryReport(),
+          executionCounts: {
+            active: (counts.running ?? 0) + (counts.dispatched ?? 0),
+            queued: counts.queued ?? 0,
+            completed: counts.completed ?? 0,
+            failed: counts.failed ?? 0,
+            blocked: (counts.blocked_waiting_deps ?? 0) + (counts.awaiting_approval ?? 0),
+          },
         });
         return;
       }
@@ -330,9 +341,8 @@ export async function startRelayApiServer(
         return;
       }
 
-      const taskActionMatch = /^\/api\/tasks\/(task_[A-Za-z0-9-]+)\/(approve|deny|review)$/.exec(
-        pathname,
-      );
+      const taskActionMatch =
+        /^\/api\/tasks\/(task_[A-Za-z0-9-]+)\/(approve|deny|review|stop)$/.exec(pathname);
       if (method === "POST" && taskActionMatch) {
         const taskId = taskActionMatch[1] as TaskId;
         const action = taskActionMatch[2];
@@ -351,6 +361,19 @@ export async function startRelayApiServer(
             asString(body.reason),
           );
           sendJson(res, 200, { task: { id: updated.id, status: updated.status } });
+          return;
+        }
+        if (action === "stop") {
+          const terminated = await runtime.supervisor.terminateTask(taskId);
+          const cancelled = runtime.engine.cancelTask(taskId, "Stopped by dashboard user");
+          runtime.auditLog.record({
+            actor: "user",
+            action: "execution.stop",
+            target: taskId,
+            outcome: terminated ? "success" : "failure",
+            detail: "Selected execution stopped by authorized dashboard action",
+          });
+          sendJson(res, 200, { task: { id: cancelled.id, status: cancelled.status }, terminated });
           return;
         }
         if (!reviews) {
@@ -376,6 +399,380 @@ export async function startRelayApiServer(
 
       if (method === "GET" && pathname === "/api/agents") {
         sendJson(res, 200, { agents: registry?.listAsAgentInfo() ?? [] });
+        return;
+      }
+
+      const agentActionMatch =
+        /^\/api\/agents\/(agent_[A-Za-z0-9-]+)\/(enable|disable|probe)$/.exec(pathname);
+      if (agentActionMatch && registry) {
+        const agentId = agentActionMatch[1] as AgentId;
+        const action = agentActionMatch[2];
+        if (method !== "POST") {
+          sendJson(res, 405, { error: "Method not allowed" });
+          return;
+        }
+        if (action === "enable" || action === "disable") {
+          registry.setEnabled(agentId, action === "enable");
+          runtime.database.db
+            .prepare(
+              `INSERT INTO agent_configs(agent_id,enabled,executable_path,permitted_capabilities_json,config_json,updated_at,updated_by)
+               VALUES (?,?,?,?,?,?,?)
+               ON CONFLICT(agent_id) DO UPDATE SET enabled=excluded.enabled,updated_at=excluded.updated_at,updated_by=excluded.updated_by`,
+            )
+            .run(
+              agentId,
+              action === "enable" ? 1 : 0,
+              null,
+              "[]",
+              "{}",
+              new Date().toISOString(),
+              "dashboard",
+            );
+          runtime.auditLog.record({
+            actor: "user",
+            action: `agent.${action}`,
+            target: agentId,
+            outcome: "success",
+          });
+          sendJson(res, 200, { agentId, enabled: action === "enable" });
+          return;
+        }
+        const adapter = registry.get(agentId);
+        if (!adapter) {
+          sendJson(res, 404, { error: "Agent not found" });
+          return;
+        }
+        const probe = await adapter.probe();
+        sendJson(res, 200, { probe });
+        return;
+      }
+
+      if (pathname === "/api/connections") {
+        if (method === "GET") {
+          sendJson(res, 200, { connections: runtime.routing.listConnections() });
+          return;
+        }
+        if (method === "POST") {
+          const name = asString(body.name);
+          const transport = asString(body.transport);
+          const authMode = asString(body.authMode);
+          if (!name || !transport || !authMode) {
+            sendJson(res, 400, { error: "name, transport, and authMode are required" });
+            return;
+          }
+          if (!["stdio", "loopback_http", "external_bridge"].includes(transport)) {
+            sendJson(res, 400, { error: "Invalid connection transport" });
+            return;
+          }
+          if (!["none", "bearer", "mcp_profile"].includes(authMode)) {
+            sendJson(res, 400, { error: "Invalid authentication mode" });
+            return;
+          }
+          const connection = runtime.routing.createConnection({
+            name,
+            transport: transport as "stdio" | "loopback_http" | "external_bridge",
+            authMode: authMode as "none" | "bearer" | "mcp_profile",
+            ...(asString(body.endpoint) ? { endpoint: asString(body.endpoint) } : {}),
+            ...(asString(body.secretReference)
+              ? { secretReference: asString(body.secretReference) }
+              : {}),
+            enabled: body.enabled !== false,
+            createdBy: "dashboard",
+          });
+          sendJson(res, 201, { connection });
+          return;
+        }
+      }
+
+      const connectionMatch =
+        /^\/api\/connections\/(connection_[A-Za-z0-9-]+)(?:\/(test|reconnect))?$/.exec(pathname);
+      if (connectionMatch) {
+        const connectionId = connectionMatch[1];
+        const action = connectionMatch[2];
+        if (method === "GET" && !action) {
+          const connection = runtime.routing.getConnection(connectionId);
+          if (!connection) {
+            sendJson(res, 404, { error: "Connection not found" });
+            return;
+          }
+          sendJson(res, 200, { connection });
+          return;
+        }
+        if (method === "POST" && (action === "test" || action === "reconnect")) {
+          const connection = runtime.routing.getConnection(connectionId);
+          if (!connection) {
+            sendJson(res, 404, { error: "Connection not found" });
+            return;
+          }
+          const transport = String(connection.transport);
+          const result =
+            transport === "stdio"
+              ? {
+                  status: "configured",
+                  detail: "Local stdio profile configured; external session unverified",
+                }
+              : transport === "loopback_http"
+                ? {
+                    status: "configured",
+                    detail:
+                      "Loopback HTTP endpoint; HTTP reachability must be verified by the active MCP process",
+                  }
+                : {
+                    status: "unverified",
+                    detail:
+                      "External bridge connectivity cannot be verified in a loopback-only host",
+                  };
+          runtime.database.db
+            .prepare(
+              `UPDATE chat_connection_profiles
+               SET last_test_at=?, last_test_status=?, last_test_detail=?,
+                   last_success_at=CASE WHEN ?='configured' THEN ? ELSE last_success_at END
+               WHERE connection_id=?`,
+            )
+            .run(
+              new Date().toISOString(),
+              result.status,
+              result.detail,
+              result.status,
+              result.status === "configured" ? new Date().toISOString() : null,
+              connectionId,
+            );
+          sendJson(res, 200, { connectionId, result });
+          return;
+        }
+      }
+
+      if (pathname === "/api/bindings") {
+        if (method === "GET") {
+          const projectId = url.searchParams.get("projectId") ?? undefined;
+          sendJson(res, 200, { bindings: runtime.routing.listBindings(projectId) });
+          return;
+        }
+        if (method === "POST") {
+          const projectId = asString(body.projectId);
+          const chatConnectionId = asString(body.chatConnectionId);
+          const agentId = asString(body.agentId);
+          const routingPolicy = asString(body.routingPolicy);
+          if (!projectId || !chatConnectionId || !agentId || !routingPolicy) {
+            sendJson(res, 400, {
+              error: "projectId, chatConnectionId, agentId, and routingPolicy are required",
+            });
+            return;
+          }
+          if (!["exclusive", "manual_confirm"].includes(routingPolicy)) {
+            sendJson(res, 400, { error: "Invalid routing policy" });
+            return;
+          }
+          try {
+            const binding = runtime.routing.createBinding({
+              projectId,
+              chatConnectionId,
+              agentId,
+              routingPolicy: routingPolicy as "exclusive" | "manual_confirm",
+              enabled: body.enabled !== false,
+              createdBy: "dashboard",
+            });
+            sendJson(res, 201, { binding });
+          } catch (err) {
+            sendJson(res, 409, { error: err instanceof Error ? err.message : "Binding conflict" });
+          }
+          return;
+        }
+      }
+
+      const bindingMatch = /^\/api\/bindings\/(binding_[A-Za-z0-9-]+)(?:\/(enable|disable))?$/.exec(
+        pathname,
+      );
+      if (bindingMatch) {
+        const bindingId = bindingMatch[1];
+        const action = bindingMatch[2];
+        if (method === "GET" && !action) {
+          const binding = runtime.routing.getBinding(bindingId);
+          if (!binding) {
+            sendJson(res, 404, { error: "Binding not found" });
+            return;
+          }
+          sendJson(res, 200, { binding });
+          return;
+        }
+        if (method === "POST" && (action === "enable" || action === "disable")) {
+          try {
+            const binding = runtime.routing.setBindingEnabled(bindingId, action === "enable");
+            sendJson(res, 200, { binding });
+          } catch (err) {
+            sendJson(res, 404, { error: err instanceof Error ? err.message : "Binding not found" });
+          }
+          return;
+        }
+        if (method === "DELETE") {
+          try {
+            runtime.routing.deleteBinding(bindingId);
+            sendJson(res, 200, { deleted: true });
+          } catch (err) {
+            sendJson(res, 404, { error: err instanceof Error ? err.message : "Binding not found" });
+          }
+          return;
+        }
+      }
+
+      if (method === "POST" && pathname === "/api/bindings/effective-route") {
+        const result = runtime.routing.verifyDispatch({
+          projectId: asString(body.projectId) ?? "",
+          chatConnectionId: asString(body.chatConnectionId) ?? "",
+          agentId: asString(body.agentId) ?? "",
+          taskId: asString(body.taskId) ?? "task_preview",
+          workingDir: asString(body.workingDir) ?? "",
+          manualConfirmed: body.manualConfirmed === true,
+        });
+        sendJson(res, result.allowed ? 200 : 409, { route: result });
+        return;
+      }
+
+      if (method === "GET" && pathname === "/api/executions") {
+        const projectId = url.searchParams.get("projectId");
+        const sessions = projectId
+          ? runtime.database.db
+              .prepare(
+                `SELECT * FROM agent_execution_sessions WHERE project_id=? ORDER BY started_at DESC LIMIT 500`,
+              )
+              .all(projectId)
+          : runtime.database.db
+              .prepare(`SELECT * FROM agent_execution_sessions ORDER BY started_at DESC LIMIT 500`)
+              .all();
+        sendJson(res, 200, {
+          executions: sessions,
+          routingContexts: runtime.database.db
+            .prepare(`SELECT * FROM execution_routing_context ORDER BY created_at DESC LIMIT 500`)
+            .all(),
+        });
+        return;
+      }
+
+      if (method === "GET" && pathname === "/api/prompts") {
+        const projectId = url.searchParams.get("projectId") ?? undefined;
+        sendJson(res, 200, { deliveries: runtime.routing.listPromptEnvelopes(projectId) });
+        return;
+      }
+
+      if (method === "GET" && pathname === "/api/reports") {
+        const projectId = url.searchParams.get("projectId");
+        const tasks = runtime.engine.listTasks({
+          ...(projectId ? { projectId: projectId as ProjectId } : {}),
+          limit: 500,
+        });
+        const reports = tasks
+          .map((task) => {
+            const evidence = runtime.engine.getLatestEvidence(task.id);
+            return {
+              taskId: task.id,
+              projectId: task.projectId,
+              title: task.title,
+              status: task.status,
+              agentId: task.agentId,
+              evidenceHash: evidence?.contentHash ?? null,
+              reportAvailable: evidence !== null,
+            };
+          })
+          .filter((report) => report.reportAvailable);
+        sendJson(res, 200, { reports });
+        return;
+      }
+
+      const reportMatch = /^\/api\/reports\/(task_[A-Za-z0-9-]+)$/.exec(pathname);
+      if (method === "GET" && reportMatch) {
+        const taskId = reportMatch[1] as TaskId;
+        const task = runtime.engine.getTask(taskId);
+        if (!task) {
+          sendJson(res, 404, { error: "Report not found" });
+          return;
+        }
+        const evidence = runtime.engine.getLatestEvidence(taskId);
+        sendJson(res, 200, {
+          report: {
+            projectId: task.projectId,
+            taskId: task.id,
+            title: task.title,
+            status: task.status,
+            agentId: task.agentId,
+            evidence: evidence,
+            reviews: reviews?.listDecisions(taskId) ?? [],
+            routingContext: runtime.database.db
+              .prepare(
+                `SELECT * FROM execution_routing_context WHERE task_id=? ORDER BY created_at DESC`,
+              )
+              .all(taskId),
+            returnToChatGptStatus: evidence ? "pending_external_review" : "not_available",
+          },
+        });
+        return;
+      }
+
+      if (method === "GET" && pathname === "/api/events") {
+        const projectId = url.searchParams.get("projectId");
+        sendJson(res, 200, {
+          events: projectId
+            ? runtime.database.db
+                .prepare(
+                  `SELECT execution_events.* FROM execution_events
+                   JOIN tasks ON tasks.id=execution_events.task_id
+                   WHERE tasks.project_id=? ORDER BY execution_events.timestamp DESC LIMIT 300`,
+                )
+                .all(projectId)
+            : runtime.events.list({ limit: 300 }),
+          audit: runtime.auditLog.list({ limit: 300 }),
+        });
+        return;
+      }
+
+      if (method === "GET" && pathname === "/api/settings") {
+        const rows = runtime.database.db
+          .prepare(
+            `SELECT setting_key,value_json,updated_at,updated_by FROM app_settings ORDER BY setting_key ASC`,
+          )
+          .all() as Array<{
+          setting_key: string;
+          value_json: string;
+          updated_at: string;
+          updated_by: string;
+        }>;
+        sendJson(res, 200, {
+          settings: Object.fromEntries(
+            rows.map((row) => [
+              row.setting_key,
+              {
+                value: JSON.parse(row.value_json),
+                updatedAt: row.updated_at,
+                updatedBy: row.updated_by,
+              },
+            ]),
+          ),
+        });
+        return;
+      }
+
+      if (method === "PUT" && pathname === "/api/settings") {
+        const allowed = new Set(["timeoutMs", "retryLimit", "retentionDays", "telemetryEnabled"]);
+        const updates = Object.entries(body).filter(([key]) => allowed.has(key));
+        runtime.database.transaction(() => {
+          for (const [key, value] of updates) {
+            runtime.database.db
+              .prepare(
+                `INSERT INTO app_settings(setting_key,value_json,updated_at,updated_by)
+                 VALUES (?,?,?,?)
+                 ON CONFLICT(setting_key) DO UPDATE SET value_json=excluded.value_json,
+                 updated_at=excluded.updated_at,updated_by=excluded.updated_by`,
+              )
+              .run(key, JSON.stringify(value), new Date().toISOString(), "dashboard");
+          }
+        });
+        runtime.auditLog.record({
+          actor: "user",
+          action: "settings.update",
+          target: "app_settings",
+          outcome: "success",
+          detail: `Updated ${updates.length} setting(s)`,
+        });
+        sendJson(res, 200, { updated: updates.map(([key]) => key) });
         return;
       }
 

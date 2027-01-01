@@ -44,6 +44,7 @@ describe("@relay/mcp-server", () => {
   let projectDir: string;
   let runtime: LocalRuntime;
   let projectId: string;
+  let connectionId: string;
   let registry: AgentRegistry;
   let pipeline: TaskExecutionPipeline;
   let client: Client;
@@ -84,6 +85,20 @@ describe("@relay/mcp-server", () => {
       grantedBy: "vitest",
     });
     projectId = project.id;
+    const connection = runtime.routing.createConnection({
+      name: "Local MCP Test",
+      transport: "stdio",
+      authMode: "mcp_profile",
+      createdBy: "vitest",
+    });
+    connectionId = String(connection.connection_id);
+    runtime.routing.createBinding({
+      projectId,
+      chatConnectionId: connectionId,
+      agentId: "agent_claude-code",
+      routingPolicy: "exclusive",
+      createdBy: "vitest",
+    });
 
     const env = { ANTHROPIC_API_KEY: "sk-ant-api03-MCPSECRETVALUE1234567890" };
     registry = new AgentRegistry([
@@ -154,6 +169,7 @@ describe("@relay/mcp-server", () => {
       arguments: {
         projectId,
         agentId: "agent_claude-code",
+        chatConnectionId: connectionId,
         mode: "task_completion",
         title: "Update app.txt",
         description: "Append world",
@@ -254,6 +270,8 @@ describe("@relay/mcp-server", () => {
       name: "submit_task",
       arguments: {
         projectId,
+        agentId: "agent_claude-code",
+        chatConnectionId: connectionId,
         mode: "task_completion",
         title: "Escape path",
         workingDir: tempRoot,
@@ -277,6 +295,8 @@ describe("@relay/mcp-server", () => {
       name: "submit_task",
       arguments: {
         projectId,
+        agentId: "agent_claude-code",
+        chatConnectionId: connectionId,
         mode: "task_completion",
         title: "Risky push",
         workingDir: projectDir,

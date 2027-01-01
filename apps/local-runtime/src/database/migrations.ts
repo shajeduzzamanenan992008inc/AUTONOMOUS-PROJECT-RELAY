@@ -311,4 +311,128 @@ export const MIGRATIONS: readonly Migration[] = [
       CREATE INDEX IF NOT EXISTS idx_notification_deliveries_status ON notification_deliveries(status, created_at);
     `,
   },
+  {
+    version: 4,
+    name: "dashboard_control_center",
+    sql: `
+      CREATE TABLE IF NOT EXISTS chat_connection_profiles (
+        connection_id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        transport TEXT NOT NULL CHECK (transport IN ('stdio', 'loopback_http', 'external_bridge')),
+        endpoint TEXT,
+        auth_mode TEXT NOT NULL CHECK (auth_mode IN ('none', 'bearer', 'mcp_profile')),
+        enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+        secret_reference TEXT,
+        last_test_at TEXT,
+        last_test_status TEXT,
+        last_test_detail TEXT,
+        last_success_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        created_by TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS project_agent_bindings (
+        binding_id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL,
+        chat_connection_id TEXT NOT NULL,
+        agent_id TEXT NOT NULL,
+        routing_policy TEXT NOT NULL CHECK (routing_policy IN ('exclusive', 'manual_confirm')),
+        enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        created_by TEXT NOT NULL,
+        FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE RESTRICT,
+        FOREIGN KEY (chat_connection_id) REFERENCES chat_connection_profiles(connection_id) ON DELETE RESTRICT
+      );
+
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_project_connection_exclusive_binding
+      ON project_agent_bindings(project_id, chat_connection_id)
+      WHERE enabled = 1 AND routing_policy = 'exclusive';
+
+      CREATE TABLE IF NOT EXISTS binding_audit_events (
+        id TEXT PRIMARY KEY,
+        binding_id TEXT,
+        actor TEXT NOT NULL CHECK (actor IN ('user', 'mcp_client', 'runtime', 'system')),
+        action TEXT NOT NULL,
+        target TEXT NOT NULL,
+        outcome TEXT NOT NULL CHECK (outcome IN ('success', 'failure', 'denied')),
+        detail TEXT,
+        timestamp TEXT NOT NULL,
+        FOREIGN KEY (binding_id) REFERENCES project_agent_bindings(binding_id) ON DELETE SET NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS prompt_envelopes (
+        prompt_id TEXT PRIMARY KEY,
+        prompt_version TEXT NOT NULL,
+        content_hash TEXT NOT NULL,
+        project_id TEXT NOT NULL,
+        chat_connection_id TEXT NOT NULL,
+        agent_id TEXT NOT NULL,
+        binding_id TEXT NOT NULL,
+        task_id TEXT NOT NULL,
+        execution_id TEXT NOT NULL,
+        received_at TEXT NOT NULL,
+        validation_result TEXT NOT NULL CHECK (validation_result IN ('allowed', 'rejected')),
+        sanitized_reason TEXT,
+        FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE RESTRICT,
+        FOREIGN KEY (chat_connection_id) REFERENCES chat_connection_profiles(connection_id) ON DELETE RESTRICT,
+        FOREIGN KEY (binding_id) REFERENCES project_agent_bindings(binding_id) ON DELETE RESTRICT,
+        FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS prompt_delivery_attempts (
+        delivery_id TEXT PRIMARY KEY,
+        prompt_id TEXT NOT NULL,
+        state TEXT NOT NULL CHECK (state IN ('pending', 'delivered', 'rejected', 'failed')),
+        attempts INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        sanitized_error TEXT,
+        FOREIGN KEY (prompt_id) REFERENCES prompt_envelopes(prompt_id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS execution_routing_context (
+        execution_id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL,
+        project_id TEXT NOT NULL,
+        chat_connection_id TEXT NOT NULL,
+        binding_id TEXT NOT NULL,
+        agent_id TEXT NOT NULL,
+        routing_policy TEXT NOT NULL CHECK (routing_policy IN ('exclusive', 'manual_confirm')),
+        prompt_id TEXT NOT NULL,
+        prompt_version TEXT NOT NULL,
+        working_dir TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE,
+        FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE RESTRICT,
+        FOREIGN KEY (chat_connection_id) REFERENCES chat_connection_profiles(connection_id) ON DELETE RESTRICT,
+        FOREIGN KEY (binding_id) REFERENCES project_agent_bindings(binding_id) ON DELETE RESTRICT
+      );
+
+      CREATE TABLE IF NOT EXISTS app_settings (
+        setting_key TEXT PRIMARY KEY,
+        value_json TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        updated_by TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS agent_configs (
+        agent_id TEXT PRIMARY KEY,
+        enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+        executable_path TEXT,
+        permitted_capabilities_json TEXT NOT NULL,
+        config_json TEXT NOT NULL DEFAULT '{}',
+        updated_at TEXT NOT NULL,
+        updated_by TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_bindings_project ON project_agent_bindings(project_id, enabled);
+      CREATE INDEX IF NOT EXISTS idx_bindings_connection ON project_agent_bindings(chat_connection_id, enabled);
+      CREATE INDEX IF NOT EXISTS idx_binding_audit_binding ON binding_audit_events(binding_id, timestamp);
+      CREATE INDEX IF NOT EXISTS idx_prompt_envelopes_project ON prompt_envelopes(project_id, received_at);
+      CREATE INDEX IF NOT EXISTS idx_delivery_attempt_state ON prompt_delivery_attempts(state, updated_at);
+      CREATE INDEX IF NOT EXISTS idx_routing_context_task ON execution_routing_context(task_id);
+    `,
+  },
 ];

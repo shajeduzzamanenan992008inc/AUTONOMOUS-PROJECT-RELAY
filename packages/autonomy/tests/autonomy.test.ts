@@ -151,6 +151,19 @@ describe("@relay/autonomy", () => {
       grantedBy: "vitest",
     });
     projectId = project.id;
+    const connection = runtime.routing.createConnection({
+      name: "Local Test MCP",
+      transport: "stdio",
+      authMode: "mcp_profile",
+      createdBy: "vitest",
+    });
+    runtime.routing.createBinding({
+      projectId,
+      chatConnectionId: String(connection.connection_id),
+      agentId: "agent_fake",
+      routingPolicy: "exclusive",
+      createdBy: "vitest",
+    });
   });
 
   afterEach(() => {
@@ -355,7 +368,7 @@ describe("@relay/autonomy", () => {
         telegramEnabled: false,
         soundEnabled: true,
         desktopEnabled: false,
-        soundVolume: 0.4,
+        soundVolume: 40,
       });
       const second = await service.notify({
         eventKey: "task:task_2:completed",
@@ -542,6 +555,16 @@ describe("@relay/autonomy", () => {
         allowedOps: ["read", "write", "exec"],
         consentConfirmed: true,
         grantedBy: "vitest",
+      });
+      const connectionId = runtime.routing.listConnections()[0]?.connection_id as
+        string | undefined;
+      if (!connectionId) throw new Error("Test connection profile missing");
+      runtime.routing.createBinding({
+        projectId: project3.id,
+        chatConnectionId: connectionId,
+        agentId: "agent_fake",
+        routingPolicy: "exclusive",
+        createdBy: "vitest",
       });
       const second = createOrchestrator(makeFakeAdapter());
       second.orchestrator.startProject({

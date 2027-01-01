@@ -12,7 +12,8 @@ import {
   type CommandPolicyRequest,
   type PolicyEvaluationResult,
 } from "../policy/command-policy.js";
-import { createWindowsProcessTreeTerminator, type WindowsProcessTreeTerminator } from "./windows-process-supervisor.js";
+import { createWindowsProcessTreeTerminator } from "./windows-process-supervisor.js";
+import { resolveDirectExecutableLaunch } from "../execution/direct-executable.js";
 import { isProcessAlive } from "../recovery/recovery-service.js";
 
 export type ProcessSessionStatus =
@@ -493,8 +494,14 @@ export class ProcessSupervisor {
     }
 
     let child: ChildProcess;
+    let launchMode: string;
     try {
-      child = spawn(resolvedExecutable, [...request.args], {
+      // Windows cannot start POSIX shebang scripts or .cmd shims with shell:false.
+      // The helper keeps shell:false and starts Node-shebang fixtures through the
+      // trusted Node executable; .cmd/.bat shims fail closed (see D0-A report).
+      const launch = resolveDirectExecutableLaunch(resolvedExecutable, request.args);
+      launchMode = launch.mode;
+      child = spawn(launch.command, launch.args, {
         cwd: workingDirRealpath,
         env: spawnEnv,
         shell: false,
@@ -567,7 +574,7 @@ export class ProcessSupervisor {
       action: "process.spawn",
       target: request.taskId,
       outcome: "success",
-      detail: `Spawned command=${request.commandId} pid=${child.pid ?? "unknown"} session=${sessionId}`,
+      detail: `Spawned command=${request.commandId} mode=${launchMode} pid=${child.pid ?? "unknown"} session=${sessionId}`,
     });
 
     return await new Promise<ProcessExecutionOutcome>((resolve) => {

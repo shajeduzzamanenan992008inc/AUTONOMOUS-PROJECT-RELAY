@@ -6,3 +6,12 @@ public
 README.md
 package-lock.json
 bun.lock
+
+# Markdown content is preserved as written (docs, plans, memory notes).
+*.md
+
+# Vendored third-party sources and generated artifacts (not first-party code)
+packages/contracts/zod
+packages/contracts/src/*.d.ts
+packages/contracts/src/*.js
+pnpm-lock.yaml

@@ -181,6 +181,33 @@ export class TaskExecutionPipeline {
       };
     }
 
+    if (!task.agentId) {
+      const reason =
+        "No coding agent is explicitly assigned; fail-closed routing requires an active binding";
+      const failed = this.runtime.engine.failTask(
+        taskId,
+        {
+          kind: "policy_denied",
+          message: reason,
+          classifiedAt: new Date().toISOString(),
+        },
+        { applyRetryPolicy: false },
+      );
+      this.runtime.events.emit({
+        taskId,
+        type: "task.failed",
+        details: reason,
+        payload: { projectId: task.projectId },
+      });
+      return {
+        task: failed,
+        dispatched: false,
+        requiresApproval: false,
+        blockedByDependencies: false,
+        selectedAgentId: null,
+      };
+    }
+
     const desiredAgentId = options.preferredAgentId ?? task.agentId ?? null;
     await this.ensureProbed(desiredAgentId);
 

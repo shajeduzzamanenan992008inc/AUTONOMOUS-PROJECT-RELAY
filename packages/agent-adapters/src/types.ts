@@ -11,6 +11,7 @@ import type {
   TaskRiskLevel,
 } from "@relay/contracts";
 import {
+  resolveDirectExecutableLaunch,
   sanitizeUntrustedOutput,
   type LocalRuntime,
   type ProcessExecutionOutcome,
@@ -156,6 +157,13 @@ export function findExecutableOnPath(
             : binaryName;
         candidates.push(path.join(dir, candidateName));
       }
+      // Also try the exact name on Windows: extensionless Node.js shebang scripts
+      // are valid targets when started through the Node executable (see
+      // resolveDirectExecutableLaunch). Native .exe/.cmd candidates are tried first.
+      const exactCandidate = path.join(dir, binaryName);
+      if (!candidates.includes(exactCandidate)) {
+        candidates.push(exactCandidate);
+      }
     }
   }
 
@@ -191,7 +199,10 @@ export async function probeVersionSafe(
   timeoutMs = 5_000,
 ): Promise<{ ok: boolean; version?: string; error?: string }> {
   try {
-    const { stdout, stderr } = await execFileAsync(executablePath, [...args], {
+    // Use the same shell-free launch strategy as ProcessSupervisor so Windows can
+    // probe Node-shebang scripts without enabling a shell.
+    const launch = resolveDirectExecutableLaunch(executablePath, args);
+    const { stdout, stderr } = await execFileAsync(launch.command, launch.args, {
       shell: false,
       windowsHide: true,
       timeout: timeoutMs,

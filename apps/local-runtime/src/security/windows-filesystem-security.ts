@@ -22,7 +22,7 @@
  */
 
 import { realpathSync, statSync, lstatSync, existsSync } from "node:fs";
-import { join, basename, dirname, normalize, isAbsolute } from "node:path";
+import { normalize, isAbsolute } from "node:path";
 
 /**
  * Ensures a path is a canonical, realpath-resolved string.
@@ -61,9 +61,7 @@ export function canonicalizePath(rawPath: string): string {
   if (isAbsolute(real)) {
     // Verify no path traversal sequences remain (defense-in-depth)
     if (real.includes("..") || real.includes("\\..")) {
-      throw new Error(
-        `SecurityError: canonicalized path contains traversal: ${real}`,
-      );
+      throw new Error(`SecurityError: canonicalized path contains traversal: ${real}`);
     }
   }
 
@@ -81,7 +79,9 @@ export function canonicalizePath(rawPath: string): string {
  *   'symlink_file'  — file symlink
  *   'unknown'       — could not determine (e.g. broken symlink, permission denied)
  */
-export function classifySymlinkType(path: string): "none" | "junction" | "symlink_dir" | "symlink_file" | "unknown" {
+export function classifySymlinkType(
+  path: string,
+): "none" | "junction" | "symlink_dir" | "symlink_file" | "unknown" {
   try {
     const stat = statSync(path);
     if (!stat.isSymbolicLink()) {
@@ -121,7 +121,10 @@ export function classifySymlinkType(path: string): "none" | "junction" | "symlin
  * walks the path components and checks each one for junction/symlink
  * that could cause an escape.
  */
-export function verifyNoJunctionEscape(workingDir: string, pathToCheck: string): {
+export function verifyNoJunctionEscape(
+  workingDir: string,
+  pathToCheck: string,
+): {
   safe: boolean;
   escapedThrough: string | null;
 } {
@@ -239,12 +242,10 @@ export function enumerateWindowsVolumes(): Array<{
     }
 
     return drives.map((d) => {
-      const name = existsSync(d) ? "Volume" : null; // simplified
-      let type: "removable" | "fixed" | "remote" | "cdrom" | "unknown" = "fixed";
+      let type: "removable" | "fixed" | "remote" | "cdrom" | "unknown";
       try {
         const volInfo = statSync(d);
-        if (volInfo.isFile()) type = "removable";
-        else type = "fixed";
+        type = volInfo.isFile() ? "removable" : "fixed";
       } catch {
         type = "unknown";
       }
@@ -264,7 +265,7 @@ export function enumerateWindowsVolumes(): Array<{
 export function revalidateWorkingDirBeforeSpawn(
   candidate: string,
   authorizedRealpath: string,
-  config: {
+  _config: {
     maxOutputBytes?: number;
   } = {},
 ): { realpath: string; valid: boolean; reason?: string } {

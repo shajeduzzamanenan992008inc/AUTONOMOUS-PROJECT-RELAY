@@ -64,7 +64,8 @@ describe("@relay/agent-adapters", () => {
     projectId = project.id;
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 150));
     runtime.close();
     fs.rmSync(tempRoot, { recursive: true, force: true });
   });
@@ -298,7 +299,12 @@ describe("@relay/agent-adapters", () => {
       riskLevel: TaskRiskLevel.Read,
       timeoutMs: 10_000,
     });
-    await new Promise((r) => setTimeout(r, 120));
+    // Wait until the child process is actually running (Node startup time differs
+    // between POSIX and Windows), instead of relying on a fixed sleep.
+    for (let i = 0; i < 100 && !runtime.supervisor.isTaskRunning(cancelTask.id); i++) {
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    expect(runtime.supervisor.isTaskRunning(cancelTask.id)).toBe(true);
     const terminated = await runtime.supervisor.terminateTask(cancelTask.id);
     expect(terminated).toBe(true);
     const cancelReport = await execPromise;
@@ -379,7 +385,7 @@ describe("@relay/agent-adapters", () => {
       prompt: "Run 1",
       riskLevel: TaskRiskLevel.Read,
     });
-    await new Promise((r) => setTimeout(r, 80));
+    await new Promise((r) => setTimeout(r, 300));
     const second = await adapter.execute(runtime, {
       taskId: task.id,
       projectId,

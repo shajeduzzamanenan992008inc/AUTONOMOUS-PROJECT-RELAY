@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import path from "node:path";
+import fs from "node:fs";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import {
@@ -32,6 +33,7 @@ export async function createRelayDashboard(options: RelayDashboardOptions = {}) 
     (env.RELAY_DB_PATH?.trim()
       ? path.resolve(env.RELAY_DB_PATH.trim())
       : path.resolve(process.cwd(), ".relay", "relay.db"));
+  fs.mkdirSync(path.dirname(dbPath), { recursive: true });
 
   const runtime = createLocalRuntime({
     config: { databasePath: dbPath },

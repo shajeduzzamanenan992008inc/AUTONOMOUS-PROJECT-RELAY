@@ -78,7 +78,7 @@ export interface NotificationDeliveryRecord {
 export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
   desktopEnabled: true,
   soundEnabled: true,
-  soundVolume: 0.7,
+  soundVolume: 70,
   telegramEnabled: false,
   telegramChatId: null,
   enabledEvents: [
@@ -266,7 +266,7 @@ export class NotificationService {
       ...parsed,
       soundVolume:
         typeof parsed.soundVolume === "number" && Number.isFinite(parsed.soundVolume)
-          ? Math.max(0, Math.min(1, parsed.soundVolume))
+          ? Math.max(0, Math.min(100, parsed.soundVolume))
           : DEFAULT_NOTIFICATION_SETTINGS.soundVolume,
       enabledEvents: Array.isArray(parsed.enabledEvents)
         ? (parsed.enabledEvents as NotificationEventType[])
@@ -281,7 +281,7 @@ export class NotificationService {
       soundEnabled: patch.soundEnabled ?? current.soundEnabled,
       soundVolume:
         patch.soundVolume !== undefined
-          ? Math.max(0, Math.min(1, patch.soundVolume))
+          ? Math.max(0, Math.min(100, patch.soundVolume))
           : current.soundVolume,
       telegramEnabled: patch.telegramEnabled ?? current.telegramEnabled,
       telegramChatId:
@@ -340,7 +340,10 @@ export class NotificationService {
     if (settings.soundEnabled && settings.soundVolume > 0) {
       results.push(
         await this.deliverToChannel("sound", event, async () =>
-          this.soundPlayer.play({ volume: settings.soundVolume, eventType: event.type }),
+          this.soundPlayer.play({
+            volume: settings.soundVolume / 100,
+            eventType: event.type,
+          }),
         ),
       );
     }

@@ -1,27 +1,32 @@
 /**
  * apps/local-runtime/src/storage/windows-sqlite-secret-store.ts
- * Secure credential storage for AUTONOMOUS-PROJECT-RELAY (Windows).
+ * Secret storage helper for AUTONOMOUS-PROJECT-RELAY (Windows-first).
  *
- * Phase 2.1 §6 requirements:
- * - Plaintext secrets never enter SQLite (metadata-only: hash + scope/name only).
+ * Status (D0): this module is NOT wired into the runtime, CLI or dashboard yet.
+ * It is kept as an isolated helper and is not exported from the package index.
+ *
+ * Security rules:
+ * - Plaintext secrets never enter SQLite (metadata only: hash + scope/name).
  * - Secrets never appear in application logs or error reports.
  * - Secrets never enter Git.
- * - Secret access is properly scoped and metadata persists.
+ * - Secret access is scoped and metadata persists.
  * - Deletion removes the stored credential from OS secure storage.
  * - Failed secure-storage operations are reported accurately.
  *
- * DPAPI / Credential Manager integration:
+ * OS credential storage:
  * - On Windows, keytar's setPassword/getPassword writes to Windows Credential
  *   Manager, which is protected by DPAPI for the current user. The
- *   `windowsDpapiProtected` flag is true only when that succeeded.
- * - This baseline does NOT pretend a full CryptProtectData implementation exists.
- * - The simple XOR + base64 file encryption (used only as a last-resort fallback)
- *   is explicitly NOT DPAPI-secured. See the file-based fallback comments.
+ *   `windowsDpapiProtected` flag is true only when that succeeded on Windows.
+ * - There is NO file-encryption fallback. Earlier revisions wrote a secret to a
+ *   user-profile file with XOR + base64, which is not encryption. That fallback
+ *   was removed in D0: if keytar is unavailable or fails, the secret is not
+ *   persisted and retrieval returns null. This is an honest failure.
+ * - DPAPI / Credential Manager behavior has not been verified on this host in D0.
  */
 
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync, mkdirSync, chmodSync, unlinkSync } from "node:fs";
-import { join, dirname } from "node:path";
+import { existsSync, readFileSync, writeFileSync, chmodSync, unlinkSync } from "node:fs";
+import { join } from "node:path";
 import { createRequire } from "node:module";
 import type { Database as DBase } from "better-sqlite3";
 
@@ -45,17 +50,19 @@ function getKeytar(): KeytarModule | null {
 export type SqLitePermissionMode = "0o600" | "0o640" | "custom";
 
 /**
- * Apply Windows-aware file permissions to an SQLite database file.
+ * Apply file permissions to an SQLite database file (POSIX mode bits; on Windows
+ * `chmodSync` is largely a no-op and NTFS ACL hardening is not implemented).
  */
 export function applySqliteFilePermissions(
   dbPath: string,
-  mode: SqLitePermissionMode = "0o600"
+  mode: SqLitePermissionMode = "0o600",
 ): boolean {
   try {
     const numericMode = parseInt(mode.replace("0o", ""), 8);
     chmodSync(dbPath, numericMode);
     return true;
   } catch {
+    // Filesystems without POSIX mode bits (or missing file) report failure honestly.
     return false;
   }
 }
@@ -72,18 +79,37 @@ export interface SecretMetadata {
   windowsDpapiProtected: boolean;
 }
 
+interface StoredSecretMetadataRow {
+  id: string;
+  scope: SecretScope;
+  name: string;
+  secret_hash: string;
+  created_at: string;
+  updated_at: string;
+  windows_dpapi_protected: number;
+}
+
+interface SecretMetadataFileEntry {
+  id: string;
+  scope: SecretScope;
+  name: string;
+  secretHash: string;
+  createdAt: string;
+  updatedAt: string;
+  windowsDpapiProtected?: boolean;
+}
+
 /**
- * Store a secret using the platform's secure storage.
+ * Store a secret using the OS secure storage.
  * The actual secret value is never returned; only the hash is persisted.
- * On Windows: attempts keytar's DPAPI-backed Credential Manager first.
- * Falls back to an encrypted file (XOR + base64) only when keytar is
- * unavailable. If neither is available, the secret is not persisted and
- * the metadata still records it (documented limitation).
+ * On Windows: attempts keytar's DPAPI-backed Credential Manager.
+ * If keytar is unavailable or fails, the secret is NOT persisted anywhere and
+ * metadata records `windowsDpapiProtected: false`.
  */
 export async function setSecureSecret(
   scope: SecretScope,
   name: string,
-  secret: string
+  secret: string,
 ): Promise<SecretMetadata> {
   const id = createHash("sha256").update(`${scope}:${name}:${Date.now()}`).digest("hex");
   const now = new Date().toISOString();
@@ -101,18 +127,8 @@ export async function setSecureSecret(
       // the secret is still OS-secured.
       dpapiProtected = process.platform === "win32";
     } catch {
-      // Fall through to file-based fallback below.
-    }
-  }
-
-  if (!dpapiProtected) {
-    try {
-      const secretFilePath = getEncryptedSecretFilePath(scope, name);
-      const encoded = simpleXorEncrypt(secret);
-      mkdirSync(dirname(secretFilePath), { recursive: true });
-      writeFileSync(secretFilePath, encoded, "utf8");
-    } catch {
-      // Last resort: no persistence possible; the secret is kept only in memory.
+      // Secure storage failed; the secret is not persisted (no insecure fallback).
+      dpapiProtected = false;
     }
   }
 
@@ -131,7 +147,7 @@ export async function setSecureSecret(
     const db = getSqliteConnection();
     db.prepare(
       `INSERT OR REPLACE INTO secure_secrets (id, scope, name, secret_hash, created_at, updated_at, windows_dpapi_protected)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       metadata.id,
       metadata.scope,
@@ -139,17 +155,15 @@ export async function setSecureSecret(
       metadata.secretHash,
       metadata.createdAt,
       metadata.updatedAt,
-      metadata.windowsDpapiProtected ? 1 : 0
+      metadata.windowsDpapiProtected ? 1 : 0,
     );
     db.close();
   } catch {
     // If SQLite is unavailable, persist metadata to a JSON file as fallback.
     try {
       const metaFilePath = getMetadataFilePath(scope, name);
-      const existing = existsSync(metaFilePath)
-        ? readFileSync(metaFilePath, "utf8")
-        : "[]";
-      const parsed = JSON.parse(existing);
+      const existing = existsSync(metaFilePath) ? readFileSync(metaFilePath, "utf8") : "[]";
+      const parsed = JSON.parse(existing) as SecretMetadataFileEntry[];
       parsed.push({
         id: metadata.id,
         scope: metadata.scope,
@@ -161,7 +175,7 @@ export async function setSecureSecret(
       });
       writeFileSync(metaFilePath, JSON.stringify(parsed, null, 2), "utf8");
     } catch {
-      // Silently drop — no crash, no secret leak.
+      // Metadata fallback is best-effort; never log secret material.
     }
   }
 
@@ -169,12 +183,10 @@ export async function setSecureSecret(
 }
 
 /**
- * Retrieve a secret from secure storage.
+ * Retrieve a secret from OS secure storage. Returns null when the secret was
+ * never stored in OS secure storage or cannot be read.
  */
-export async function getSecureSecret(
-  scope: SecretScope,
-  name: string
-): Promise<string | null> {
+export async function getSecureSecret(scope: SecretScope, name: string): Promise<string | null> {
   // First, look up metadata to verify integrity.
   let metadata: SecretMetadata | null = null;
 
@@ -183,28 +195,18 @@ export async function getSecureSecret(
     const row = db
       .prepare(
         `SELECT id, scope, name, secret_hash, created_at, updated_at, windows_dpapi_protected
-         FROM secure_secrets WHERE scope = ? AND name = ? LIMIT 1`
+         FROM secure_secrets WHERE scope = ? AND name = ? LIMIT 1`,
       )
-      .get(scope, name) as
-        | {
-            id: string;
-            scope: SecretScope;
-            name: string;
-            secretHash: string;
-            createdAt: string;
-            updatedAt: string;
-            windows_dpapi_protected: number;
-          }
-        | undefined;
+      .get(scope, name) as StoredSecretMetadataRow | undefined;
     db.close();
     if (row) {
       metadata = {
         id: row.id,
         scope: row.scope,
         name: row.name,
-        secretHash: row.secretHash,
-        createdAt: row.createdAt,
-        updatedAt: row.updatedAt,
+        secretHash: row.secret_hash,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
         windowsDpapiProtected: row.windows_dpapi_protected === 1,
       };
     }
@@ -212,9 +214,9 @@ export async function getSecureSecret(
     // If SQLite lookup fails, try the JSON metadata file fallback.
     try {
       const metaContent = readFileSync(getMetadataFilePath(scope, name), "utf8");
-      const parsed = JSON.parse(metaContent);
+      const parsed = JSON.parse(metaContent) as SecretMetadataFileEntry[];
       const entry = parsed.find(
-        (e: any) => e.scope === scope && e.name === name
+        (candidate) => candidate.scope === scope && candidate.name === name,
       );
       if (entry) {
         metadata = {
@@ -228,7 +230,7 @@ export async function getSecureSecret(
         };
       }
     } catch {
-      // No metadata found; cannot verify integrity.
+      // No readable metadata found; cannot verify integrity.
     }
   }
 
@@ -236,40 +238,24 @@ export async function getSecureSecret(
     return null; // secret not found
   }
 
-  // Retrieve the secret from the OS secure storage.
-  let secret: string | null = null;
-
-  if (metadata.windowsDpapiProtected) {
-    const keytar = getKeytar();
-    if (keytar) {
-      try {
-        secret = await keytar.getPassword("autonomous-project-relay", `${scope}:${name}`);
-      } catch {
-        // Retrieval failed.
-      }
-    }
+  // Retrieve the secret from OS secure storage only. There is no file fallback.
+  const keytar = getKeytar();
+  if (!keytar) {
+    return null;
   }
-
-  if (secret === null || secret === undefined) {
-    // File-based encrypted secret (XOR + base64 encoding; NOT DPAPI-secured).
-    try {
-      const encoded = readFileSync(getEncryptedSecretFilePath(scope, name), "utf8");
-      secret = simpleXorDecrypt(encoded);
-    } catch {
-      // Decryption failed; secret not recoverable.
-    }
+  try {
+    const secret = await keytar.getPassword("autonomous-project-relay", `${scope}:${name}`);
+    return typeof secret === "string" ? secret : null;
+  } catch {
+    // Retrieval failed; report as not available.
+    return null;
   }
-
-  return typeof secret === "string" ? secret : null;
 }
 
 /**
- * Delete a secure secret.
+ * Delete a secret metadata record and the OS-stored credential.
  */
-export async function deleteSecureSecret(
-  scope: SecretScope,
-  name: string
-): Promise<boolean> {
+export async function deleteSecureSecret(scope: SecretScope, name: string): Promise<boolean> {
   let success = false;
 
   // Remove from SQLite metadata.
@@ -294,16 +280,6 @@ export async function deleteSecureSecret(
     }
   }
 
-  // Remove file-based secret if it exists.
-  try {
-    const encPath = getEncryptedSecretFilePath(scope, name);
-    if (existsSync(encPath)) {
-      unlinkSync(encPath); // wipe content and remove file
-    }
-  } catch {
-    // Files may already be gone; do not fail the whole operation.
-  }
-
   // Remove metadata file fallback.
   try {
     const metaPath = getMetadataFilePath(scope, name);
@@ -311,47 +287,18 @@ export async function deleteSecureSecret(
       unlinkSync(metaPath);
     }
   } catch {
+    // Metadata file may already be gone; nothing to delete.
   }
 
   return success;
 }
 
 /**
- * Simple XOR-based encryption/decryption for the file-based fallback ONLY.
- * This is NOT a cryptographically secure construction.
+ * Path helper for metadata files only (never secret material).
  */
-function simpleXorEncrypt(plaintext: string): string {
-  const key = "AUTONOMOUS-PROJECT-RELAY-KEY-2026";
-  const buf = Buffer.from(plaintext, "utf8");
-  const keyBuf = Buffer.from(key, "utf8");
-  const out = Buffer.alloc(buf.length);
-  for (let i = 0; i < buf.length; i++) {
-    out[i] = buf[i] ^ keyBuf[i % keyBuf.length];
-  }
-  return out.toString("base64");
-}
-
-function simpleXorDecrypt(encoded: string): string {
-  const key = "AUTONOMOUS-PROJECT-RELAY-KEY-2026";
-  const keyBuf = Buffer.from(key, "utf8");
-  const buf = Buffer.from(encoded, "base64");
-  const out = Buffer.alloc(buf.length);
-  for (let i = 0; i < buf.length; i++) {
-    out[i] = buf[i] ^ keyBuf[i % keyBuf.length];
-  }
-  return out.toString("utf8");
-}
-
-/**
- * Path helpers for the encrypted secret files and metadata.
- */
-function getEncryptedSecretFilePath(scope: SecretScope, name: string): string {
-  const base = process.env.APPDATA || process.env.HOMEPATH || process.env.USERPROFILE || process.cwd();
-  return join(base, `.relay-${scope}-secrets`, `${name}.enc`);
-}
-
 function getMetadataFilePath(scope: SecretScope, name: string): string {
-  const base = process.env.APPDATA || process.env.HOMEPATH || process.env.USERPROFILE || process.cwd();
+  const base =
+    process.env.APPDATA || process.env.HOMEPATH || process.env.USERPROFILE || process.cwd();
   return join(base, `.relay-${scope}-secrets-meta`, `${name}.json`);
 }
 
@@ -359,13 +306,13 @@ function getSqliteConnection(): DBase {
   // Lazily open/create the SQLite metadata store.
   const dbPath = join(
     process.env.APPDATA || process.env.USERPROFILE || process.cwd(),
-    "relay-secure-metadata.db"
+    "relay-secure-metadata.db",
   );
   const Database = require("better-sqlite3") as new (path: string) => DBase;
   const db = new Database(dbPath);
   // Create table if not exists.
-  db.prepare(`
-    CREATE TABLE IF NOT EXISTS secure_secrets (
+  db.prepare(
+    `CREATE TABLE IF NOT EXISTS secure_secrets (
       id TEXT PRIMARY KEY,
       scope TEXT NOT NULL,
       name TEXT NOT NULL,
@@ -373,7 +320,7 @@ function getSqliteConnection(): DBase {
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
       windows_dpapi_protected INTEGER NOT NULL DEFAULT 0
-    )
-  `).run();
+    )`,
+  ).run();
   return db;
 }

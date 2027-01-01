@@ -12,6 +12,22 @@
       "type": ["string", "null"],
       "pattern": "^agent_[a-z0-9-]+$"
     },
+    "chatConnectionId": {
+      "type": "string",
+      "pattern": "^connection_[a-z0-9-]+$"
+    },
+    "promptId": {
+      "type": "string",
+      "pattern": "^prompt_[a-z0-9-]+$"
+    },
+    "promptVersion": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9.-]+$"
+    },
+    "executionId": {
+      "type": "string",
+      "pattern": "^execution_[a-z0-9-]+$"
+    },
     "mode": {
       "type": "string",
       "enum": ["continuous_project", "task_completion"]

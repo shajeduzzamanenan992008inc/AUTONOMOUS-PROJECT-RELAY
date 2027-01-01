@@ -4,6 +4,13 @@
 > This document defines the proposed architecture. It is the source of truth for
 > module boundaries and responsibilities. Implementation details that change at
 > runtime belong in `COMPONENT_INTERFACES.md`.
+>
+> **D0 implementation-status note:** this is a design document. Actual baseline: Electron, React,
+> Vite and a `packages/desktop` app are not implemented. The dashboard is vanilla HTML served by the
+> loopback API (`apps/dashboard`, `packages/autonomy/public/index.html`); the desktop surface is
+> `apps/desktop/RelayDesktop.ps1`; the runtime persists through Node's built-in `node:sqlite`;
+> autonomy modules live in `packages/autonomy`. These conflicts are recorded in
+> `docs/D0_BASELINE_STABILIZATION_REPORT.md` and are not silently resolved here.
 
 ---
 

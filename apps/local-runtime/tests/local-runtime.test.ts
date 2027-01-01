@@ -8,9 +8,11 @@ import {
   DatabaseError,
   OrchestrationError,
   SupervisorError,
+  UnsupportedWindowsExecutableError,
   createLocalRuntime,
   isPathWithin,
   isProcessAlive,
+  resolveDirectExecutableLaunch,
   sanitizeUntrustedOutput,
   type LocalRuntime,
 } from "../src/index.js";
@@ -103,8 +105,8 @@ describe("Local Runtime Core (Phase 1)", () => {
   });
 
   describe("SQLite database & migrations", () => {
-    it("initializes schema v3, runs migrations idempotently, and passes integrity checks", () => {
-      expect(runtime.database.getSchemaVersion()).toBe(3);
+    it("initializes schema v4, runs migrations idempotently, and passes integrity checks", () => {
+      expect(runtime.database.getSchemaVersion()).toBe(4);
       expect(runtime.database.migrate()).toEqual([]);
       expect(runtime.database.integrityCheck()).toEqual({ ok: true, messages: ["ok"] });
       expect(runtime.database.foreignKeyCheck()).toEqual([]);
@@ -707,6 +709,59 @@ describe("Local Runtime Core (Phase 1)", () => {
     });
   });
 
+  describe("Dashboard routing enforcement", () => {
+    it("blocks missing routes and allows one exact active exclusive binding", () => {
+      const project = runtime.authorization.registerProject({
+        path: projectDir,
+        allowedOps: ["read", "write", "exec"],
+        consentConfirmed: true,
+      });
+      const missing = runtime.routing.verifyDispatch({
+        projectId: project.id,
+        chatConnectionId: "connection_missing",
+        agentId: "agent_fake",
+        taskId: "task_preview",
+        workingDir: projectDir,
+      });
+      expect(missing.allowed).toBe(false);
+      if (!missing.allowed) expect(missing.code).toBe("BINDING_CONNECTION_MISMATCH");
+
+      const connection = runtime.routing.createConnection({
+        name: "Local MCP",
+        transport: "stdio",
+        authMode: "mcp_profile",
+      });
+      const connectionId = String(connection.connection_id);
+      const binding = runtime.routing.createBinding({
+        projectId: project.id,
+        chatConnectionId: connectionId,
+        agentId: "agent_fake",
+        routingPolicy: "exclusive",
+      });
+
+      const allowed = runtime.routing.verifyDispatch({
+        projectId: project.id,
+        chatConnectionId: connectionId,
+        agentId: "agent_fake",
+        taskId: "task_preview",
+        workingDir: projectDir,
+      });
+      expect(allowed.allowed).toBe(true);
+      if (allowed.allowed) expect(allowed.bindingId).toBe(binding.binding_id);
+
+      runtime.routing.setBindingEnabled(String(binding.binding_id), false);
+      const disabled = runtime.routing.verifyDispatch({
+        projectId: project.id,
+        chatConnectionId: connectionId,
+        agentId: "agent_fake",
+        taskId: "task_preview",
+        workingDir: projectDir,
+      });
+      expect(disabled.allowed).toBe(false);
+      if (!disabled.allowed) expect(disabled.code).toBe("BINDING_DISABLED");
+    });
+  });
+
   describe("Mega Prompt 04 adversarial security & integrity regressions", () => {
     it("SEC-001: denies same-basename spoofed executables, relative paths, traversal, and SHA-256 mismatch", () => {
       const project = runtime.authorization.registerProject({
@@ -790,30 +845,34 @@ describe("Local Runtime Core (Phase 1)", () => {
       expect(untrustedDir.reasons.join(" ")).toMatch(/trusted/i);
     });
 
-    it.skipIf(!canCreateSymlinks())("SEC-003: rejects UNC, device, drive-relative paths, and broken symlinks", () => {
-      const project = runtime.authorization.registerProject({
-        path: projectDir,
-        allowedOps: ["read", "write", "exec"],
-        consentConfirmed: true,
-      });
+    it.skipIf(!canCreateSymlinks())(
+      "SEC-003: rejects UNC, device, drive-relative paths, and broken symlinks",
+      () => {
+        const project = runtime.authorization.registerProject({
+          path: projectDir,
+          allowedOps: ["read", "write", "exec"],
+          consentConfirmed: true,
+        });
 
-      expect(
-        runtime.authorization.verifyAccess(project.id, "\\\\server\\share\\repo", "read")
-          .authorized,
-      ).toBe(false);
-      expect(
-        runtime.authorization.verifyAccess(project.id, "\\\\?\\C:\\temp\\repo", "read").authorized,
-      ).toBe(false);
-      expect(
-        runtime.authorization.verifyAccess(project.id, "C:relative\\path", "read").authorized,
-      ).toBe(false);
+        expect(
+          runtime.authorization.verifyAccess(project.id, "\\\\server\\share\\repo", "read")
+            .authorized,
+        ).toBe(false);
+        expect(
+          runtime.authorization.verifyAccess(project.id, "\\\\?\\C:\\temp\\repo", "read")
+            .authorized,
+        ).toBe(false);
+        expect(
+          runtime.authorization.verifyAccess(project.id, "C:relative\\path", "read").authorized,
+        ).toBe(false);
 
-      const brokenLink = path.join(projectDir, "dangling-link");
-      fs.symlinkSync(path.join(outsideDir, "nonexistent-target"), brokenLink);
-      const brokenResult = runtime.authorization.verifyAccess(project.id, brokenLink, "read");
-      expect(brokenResult.authorized).toBe(false);
-      expect(brokenResult.reason).toMatch(/broken|unresolvable/i);
-    });
+        const brokenLink = path.join(projectDir, "dangling-link");
+        fs.symlinkSync(path.join(outsideDir, "nonexistent-target"), brokenLink);
+        const brokenResult = runtime.authorization.verifyAccess(project.id, brokenLink, "read");
+        expect(brokenResult.authorized).toBe(false);
+        expect(brokenResult.reason).toMatch(/broken|unresolvable/i);
+      },
+    );
 
     it("SEC-004: rejects duplicate and non-sequential migration sequences", () => {
       expect(() =>
@@ -1126,6 +1185,140 @@ describe("Local Runtime Core (Phase 1)", () => {
       } finally {
         gated.close();
       }
+    });
+  });
+
+  describe("D0-A: cross-platform direct executable launch", () => {
+    function writeNodeShebangScript(name: string, jsBody: string): string {
+      const filePath = path.join(tempRoot, name);
+      fs.writeFileSync(filePath, `#!/usr/bin/env node\n${jsBody}\n`, {
+        encoding: "utf8",
+        mode: 0o755,
+      });
+      fs.chmodSync(filePath, 0o755);
+      return fs.realpathSync(filePath);
+    }
+
+    it("keeps native executables direct and preserves argument boundaries", () => {
+      const exe = path.join(tempRoot, "fake-agent.exe");
+      fs.writeFileSync(exe, "MZ", "utf8");
+      const args = ["-p", "hello world; echo no-shell", "$(not-a-shell)"];
+      expect(resolveDirectExecutableLaunch(exe, args, { platform: "win32" })).toEqual({
+        command: exe,
+        args,
+        mode: "direct",
+      });
+      expect(resolveDirectExecutableLaunch(exe, args, { platform: "linux" })).toEqual({
+        command: exe,
+        args,
+        mode: "direct",
+      });
+    });
+
+    it("starts Node-shebang scripts with the Node executable on Windows", () => {
+      const script = writeNodeShebangScript("agent-script", "console.log('ok');");
+      const args = ["-p", "prompt with spaces; $(id)", "--output-format", "json"];
+      const plan = resolveDirectExecutableLaunch(script, args, {
+        platform: "win32",
+        nodeExecutable: "C:\\Program Files\\nodejs\\node.exe",
+      });
+      expect(plan).toEqual({
+        command: "C:\\Program Files\\nodejs\\node.exe",
+        args: [script, ...args],
+        mode: "node-shebang",
+      });
+      expect(plan.args.slice(1)).toEqual(args);
+
+      // POSIX relies on the kernel shebang handling; no rewrite is needed.
+      expect(resolveDirectExecutableLaunch(script, args, { platform: "darwin" })).toEqual({
+        command: script,
+        args,
+        mode: "direct",
+      });
+    });
+
+    it("fails closed on Windows for batch shims and non-Node scripts", () => {
+      const cmdShim = path.join(tempRoot, "agent.cmd");
+      fs.writeFileSync(cmdShim, "@echo off\r\nnode app.js %*\r\n", "utf8");
+      expect(() => resolveDirectExecutableLaunch(cmdShim, [], { platform: "win32" })).toThrow(
+        UnsupportedWindowsExecutableError,
+      );
+
+      const plainScript = path.join(tempRoot, "plain-script");
+      fs.writeFileSync(plainScript, "echo hi\n", "utf8");
+      expect(() => resolveDirectExecutableLaunch(plainScript, [], { platform: "win32" })).toThrow(
+        /Direct launch not supported/,
+      );
+
+      const shScript = writeNodeShebangScript("sh-script", "console.log('x');");
+      fs.writeFileSync(shScript, "#!/bin/sh\necho hi\n", "utf8");
+      expect(() => resolveDirectExecutableLaunch(shScript, [], { platform: "win32" })).toThrow(
+        UnsupportedWindowsExecutableError,
+      );
+    });
+
+    it("requires an absolute path without NUL bytes", () => {
+      expect(() =>
+        resolveDirectExecutableLaunch("relative/agent.exe", [], { platform: "win32" }),
+      ).toThrow(/absolute/);
+      expect(() =>
+        resolveDirectExecutableLaunch(`${tempRoot}${path.sep}a\0b`, [], { platform: "win32" }),
+      ).toThrow(/absolute|NUL/);
+    });
+
+    it("runs a Node-shebang fixture through ProcessSupervisor on this platform", async () => {
+      const project = runtime.authorization.registerProject({
+        path: projectDir,
+        allowedOps: ["read", "write", "exec"],
+        consentConfirmed: true,
+      });
+      const script = writeNodeShebangScript(
+        "relay-fixture-agent.js",
+        [
+          'if (process.argv.includes("--version")) { console.log("fixture 1.0.0"); process.exit(0); }',
+          "console.log(JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd() }));",
+        ].join("\n"),
+      );
+      runtime.policy.registerTemplate({
+        id: "d0.fixture",
+        executable: script,
+        allowedArgPatterns: [/^-p$/, /^json$/],
+        requiredOp: "exec",
+        riskLevel: TaskRiskLevel.Read,
+        promptArgIndices: [1],
+        maxTimeoutMs: 5_000,
+      });
+      const task = runtime.engine.createTask({
+        projectId: project.id,
+        agentId: null,
+        mode: TaskMode.TaskCompletion,
+        title: "Run fixture agent",
+        description: "Verify shebang launch without a shell",
+        workingDir: projectDir,
+        dependsOn: [],
+        acceptanceCriteria: [],
+        riskLevel: TaskRiskLevel.Read,
+        retryPolicy: { maxRetries: 0, backoffMs: 10, backoffFactor: 1 },
+        descriptionSanitized: true,
+      });
+      runtime.engine.evaluateQueuedTask(task.id);
+
+      const prompt = "hello world; echo no-shell $(id)";
+      const outcome = await runtime.supervisor.execute({
+        taskId: task.id,
+        projectId: project.id,
+        commandId: "d0.fixture",
+        executable: script,
+        args: ["-p", prompt, "json"],
+        workingDir: projectDir,
+        timeoutMs: 5_000,
+      });
+      expect(outcome.session.status).toBe("completed");
+      expect(outcome.session.exitCode).toBe(0);
+      expect(outcome.session.executableSha256).toMatch(/^[a-f0-9]{64}$/);
+      const parsed = JSON.parse(outcome.stdout.trim()) as { argv: string[]; cwd: string };
+      expect(parsed.argv).toEqual(["-p", prompt, "json"]);
+      expect(fs.realpathSync(parsed.cwd)).toBe(fs.realpathSync(projectDir));
     });
   });
 });

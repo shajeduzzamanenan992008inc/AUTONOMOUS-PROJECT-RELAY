@@ -1,30 +1,66 @@
-# CodeQL Configuration
+# CodeQL Static Analysis (D0 converted from an invalid non-Actions YAML document)
+# GitHub Actions workflow reference: https://docs.github.com/code-security/code-scanning
+name: CodeQL
 
-# Controls the extraction of codeql databases for this repository
-# See: https://codeql.github.com/docs/creating-codeql-databases/
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    # Weekly scan (Monday 04:30 UTC). Scheduled workflows only run on the default branch.
+    - cron: "30 4 * * 1"
+  workflow_dispatch:
 
-# Runner setup
-language: typescript
+# Least privilege: CodeQL uploads SARIF results and reads repository content.
+permissions:
+  contents: read
+  actions: read
+  security-events: write
 
-# Build command before extraction
-build:
-  # For TypeScript projects, use the appropriate build command
-  # This varies based on the project setup
-  # If using tsc:  tsc --build
+concurrency:
+  group: codeql-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
-# Extract databases after build
-# If using GitHub Actions, use the CodeQL Action
-# Otherwise, run: codeql database create <name> --language=<language> --source-root=<path>
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [javascript-typescript]
 
-# Advanced: configure which folders to include/exclude
-# paths:
-#   - src
-#   - packages
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-# If you want to exclude node_modules and other generated paths
-exclude:
-  - node_modules
-  - **/*.test.ts
-  - **/*.spec.ts
-  - dist
-  - .pnpm
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          # Node 22+ is required by the runtime (node:sqlite); see package.json engines.
+          node-version: 22.x
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          languages: ${{ matrix.language }}
+          queries: security-extended
+
+      - name: Typecheck and build
+        run: |
+          pnpm run typecheck
+          pnpm run build
+
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@v3
+        with:
+          category: /language:${{ matrix.language }}

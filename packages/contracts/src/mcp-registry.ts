@@ -69,6 +69,22 @@ export const zSubmitTaskInput = z
   .object({
     projectId: zProjectIdString,
     agentId: zAgentIdString.nullable().optional(),
+    chatConnectionId: z
+      .string()
+      .regex(/^connection_[a-z0-9-]+$/)
+      .optional(),
+    promptId: z
+      .string()
+      .regex(/^prompt_[a-z0-9-]+$/)
+      .optional(),
+    promptVersion: z
+      .string()
+      .regex(/^[a-zA-Z0-9.-]+$/)
+      .optional(),
+    executionId: z
+      .string()
+      .regex(/^execution_[a-z0-9-]+$/)
+      .optional(),
     mode: zTaskMode,
     title: z.string().min(1).max(200),
     description: z.string().max(2000).optional(),

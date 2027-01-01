@@ -11,6 +11,7 @@ import {
   SupervisorError,
   type ProcessTreeTerminator,
 } from "./supervisor/process-supervisor.js";
+import { RoutingService } from "./routing/routing-service.js";
 
 export type RuntimeLifecycleState =
   | "INITIALIZE"
@@ -43,6 +44,7 @@ export interface LocalRuntime {
   readonly supervisor: ProcessSupervisor;
   readonly engine: TaskOrchestrationEngine;
   readonly recovery: RecoveryService;
+  readonly routing: RoutingService;
   getLifecycleState(): RuntimeLifecycleState;
   getLifecycleHistory(): readonly RuntimeLifecycleState[];
   getLastRecoveryReport(): RecoveryReport | null;
@@ -109,6 +111,7 @@ export function createLocalRuntime(options: LocalRuntimeOptions = {}): LocalRunt
     );
     const engine = new TaskOrchestrationEngine(database, authorization, events, auditLog, config);
     const recovery = new RecoveryService(database, engine, events, auditLog);
+    const routing = new RoutingService(database, authorization, auditLog);
 
     engine.setReadinessGuard(() => {
       if (state !== "RUNTIME_READY") {
@@ -150,6 +153,7 @@ export function createLocalRuntime(options: LocalRuntimeOptions = {}): LocalRunt
       supervisor,
       engine,
       recovery,
+      routing,
       getLifecycleState(): RuntimeLifecycleState {
         return state;
       },

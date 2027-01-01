@@ -1,27 +1,39 @@
 # Windows Compatibility Matrix & Verification Status
 
-**Target Product Platform:** Windows Desktop Application + Web Dashboard (NOT Android or iOS)  
-**Current Verification Host:** Linux (`Linux localhost 4.19.0-gvisor x86_64`, Node.js `v22.24.0`, npm `10.9.9`)  
-**Windows Test Execution Status:** `NOT RUN — WINDOWS ENVIRONMENT REQUIRED`
+**Target Product Platform:** Windows Desktop Application + Web Dashboard (NOT Android or iOS)
+**D0 Verification Host:** Windows (`win32`), Node.js `v26.13.0`, pnpm `12.31.0`
+**Earlier matrix host:** Linux (`Linux localhost 4.19.0-gvisor x86_64`, Node.js `v22.24.0`, npm `10.9.9`) — historical; superseded by the D0 verification below.
 
-> No Windows-specific filesystem, NTFS, ACL, Job Object, or DPAPI behavior is claimed as verified on Linux.
+> D0 evidence: see `docs/D0_WINDOWS_COMPATIBILITY_REPORT.md` and `docs/D0_BASELINE_STABILIZATION_REPORT.md`.
+> Nothing is claimed as verified unless it was executed and its output is recorded there.
 
----
+## D0 Verification Summary
 
-## Capability Status Matrix
+| Check | Command | Result on Windows |
+| --- | --- | --- |
+| Typecheck | `pnpm run typecheck` | PASS (exit 0) |
+| Build | `pnpm run build` | PASS (exit 0) |
+| Root tests | `pnpm run test` | PASS (exit 0): 20 + 22 (2 skipped) + 6 + 9 + 4 tests |
+| First-party lint | `pnpm run lint` | PASS (exit 0) |
+| First-party format | `pnpm run format:check` | PASS (exit 0) |
 
-| Capability | Current Implementation | Linux Status | Windows Status | Notes / Limitations |
-| --- | --- | --- | --- | --- |
-| Workspace & Build (`npm`) | `npm` workspaces, `package-lock.json`, TypeScript `6.0.3` | VERIFIED | `NOT RUN — WINDOWS ENVIRONMENT REQUIRED` | Avoids POSIX-only shell scripts in `package.json`. |
-| Shared Contracts & Zod | `@relay/contracts`, 10 Draft-07 JSON Schemas, 9-tool registry | VERIFIED | `NOT RUN — WINDOWS ENVIRONMENT REQUIRED` | Pure JS/TS, no OS-specific dependencies. |
-| SQLite Persistence (`node:sqlite`) | Built-in `DatabaseSync` (`node:sqlite`), WAL mode, FKs, v2 migrations | VERIFIED (experimental warning) | `NOT RUN — WINDOWS ENVIRONMENT REQUIRED` | No native compilation required; verify WAL locking and antivirus interaction on Windows. |
-| DB File Permissions | `fs.chmodSync(dbPath, 0o600)` on non-Windows only | VERIFIED | `NOT RUN — WINDOWS ENVIRONMENT REQUIRED` | Windows NTFS ACL hardening (user-only SID) is deferred to the Windows Desktop packaging phase. |
-| Path Normalization & Containment | `path.resolve()`, `path.relative()`, case-insensitive comparison when `process.platform === "win32"` | VERIFIED (unit logic) | `NOT RUN — WINDOWS ENVIRONMENT REQUIRED` | Windows drive-letter casing, short 8.3 names, junctions, and NTFS ADS require native Windows testing. |
-| UNC / Extended Device / Drive-Relative Paths | `isUncOrDevicePath()` (`\\`, `//`, `\\?\`, `\\.\`), `isDriveRelativeWindowsPath()` (`C:foo`) | VERIFIED (string pattern checks) | `NOT RUN — WINDOWS ENVIRONMENT REQUIRED` | Fail-closed by default (`allowUncPaths: false`). |
-| Symlink / Reparse Point Checks | `fs.lstatSync` + `fs.realpathSync.native` + broken-symlink rejection | VERIFIED (POSIX symlinks) | `NOT RUN — WINDOWS ENVIRONMENT REQUIRED` | NTFS junctions and directory symlinks require Windows testing. |
-| Executable Identity & Allowlist | Canonical `realpath` exact match, optional `trustedDirs` & `expectedSha256`, shell wrapper blocklist (`cmd.exe`, `powershell.exe`, `pwsh.exe`, etc.) | VERIFIED | `NOT RUN — WINDOWS ENVIRONMENT REQUIRED` | Pre-spawn SHA-256 re-check reduces TOCTOU window; does not eliminate OS-level TOCTOU. |
-| Process Spawning | `shell: false`, `windowsHide: true`, allowlisted `env` | VERIFIED | `NOT RUN — WINDOWS ENVIRONMENT REQUIRED` | `windowsHide: true` prevents console flicker on Windows; `.cmd`/`.bat` shims are intentionally not invoked via shell. |
-| Process-Tree Termination | `ProcessTreeTerminator` strategy interface | VERIFIED (`posix_process_group`, kills grandchild on timeout) | `NOT RUN — WINDOWS ENVIRONMENT REQUIRED` (`windows_direct_only` fallback) | **Limitation:** Full Windows process-tree killing requires native Windows Job Objects (not bundled in Phase 1.1). Current Windows fallback signals direct child only and never kills unrelated processes by executable name. |
-| Crash / Restart Recovery | Automatic startup recovery, `isProcessAlive(pid)` signal-`0` probe, idempotent report | VERIFIED | `NOT RUN — WINDOWS ENVIRONMENT REQUIRED` | `process.kill(pid, 0)` behavior on Windows and PID reuse edge cases require Windows testing. |
-| Secret Storage (DPAPI / Credential Manager) | Not implemented in Phase 1.1 (no raw secrets stored in DB) | DEFERRED | `NOT RUN — WINDOWS ENVIRONMENT REQUIRED` | Planned for Desktop App / credential integration phase. |
-| Dev Preview Server (`server.js`) | Loopback `127.0.0.1:3000` default (`RELAY_PREVIEW_HOST` override) | VERIFIED | `NOT RUN — WINDOWS ENVIRONMENT REQUIRED` | Development preview inspector only, not the production runtime. |
+## Capability Matrix (D0 baseline)
+
+| Capability | Current Implementation | Status on Windows | Notes / Limitations |
+| --- | --- | --- | --- |
+| Workspace & tooling (`pnpm`) | pnpm workspace, `pnpm-lock.yaml` (lockfile v9.0), `packageManager: pnpm@12.31.0`, `engines.node >=22` | VERIFIED | Root scripts use pnpm; no npm lockfile exists. |
+| Shared Contracts & Zod | `@relay/contracts`, Draft-07 JSON Schemas, 9-tool registry | VERIFIED (20 tests pass) | Vendored Zod sources under `packages/contracts/zod` are excluded from lint/format. |
+| SQLite persistence | Built-in `node:sqlite` (`DatabaseSync`), WAL mode, foreign keys, migrations v1–v3 | VERIFIED (runtime tests pass) | Windows-specific WAL/antivirus behavior is not stress-tested. |
+| DB file permissions | `fs.chmodSync(dbPath, 0o600)` only on non-Windows | NOT IMPLEMENTED | NTFS ACL hardening is not implemented. |
+| Path normalization & containment | `path.resolve()`, `path.relative()`, case-insensitive comparison on Windows | VERIFIED by unit/integration tests | Short 8.3 names, junctions and NTFS ADS are not exhaustively tested. |
+| UNC / device / drive-relative paths | Pattern checks fail closed (`allowUncPaths: false`) | VERIFIED by test (symlink-dependent test skipped) | The combined SEC-003 test is skipped when the account cannot create symlinks; it passed on Linux in earlier work. |
+| Symlink / junction checks | `lstatSync` + `realpathSync.native` checks | PARTIAL | 2 symlink tests skipped on this Windows host (`canCreateSymlinks()` returned false: no `SeCreateSymbolicLinkPrivilege`). |
+| Executable identity & allowlist | Canonical realpath match, `trustedDirs`, optional `expectedSha256`, shell-wrapper blocklist | VERIFIED by tests | Pre-spawn SHA-256 re-check reduces the TOCTOU window; it does not eliminate it. |
+| Process spawning (direct launch) | `shell:false`, `windowsHide:true`, allowlisted env; D0 helper starts `.exe`/`.com` directly and Node-shebang scripts through `process.execPath`; `.cmd`/`.bat` shims fail closed | VERIFIED (adapter + MCP lifecycle tests pass) | Batch shims are refused because launching them needs `cmd.exe`. Real vendor CLIs (often `.cmd` shims) are not installed or verified on this host. |
+| Process-tree termination | Windows: `taskkill /T` then `/F` with exit verification; POSIX: process group | VERIFIED by tests (timeout, cancellation, descendant termination) | Job Objects are not used. |
+| Crash / restart recovery | Startup recovery, `isProcessAlive(pid)` probe, idempotent report | VERIFIED by tests | PID reuse edge cases are not exhaustively tested. |
+| Secret storage (DPAPI / Credential Manager) | `windows-sqlite-secret-store.ts` exists but is not exported or wired; insecure XOR file fallback removed in D0 | NOT VERIFIED / NOT WIRED | DPAPI via keytar has not been verified. Telegram token is read from env only. |
+| Windows toast / sound transports | PowerShell-based notifier/sound in `packages/autonomy` | NOT VERIFIED LIVE | Tests use injected fake transports. |
+| Desktop launcher (`apps/desktop/RelayDesktop.ps1`) | Starts dashboard API, waits for `/health`, opens Edge app window | NOT EXECUTED IN D0 | The script was not run (it opens a GUI window). |
+| Electron desktop app / installer | None | NOT IMPLEMENTED | Desktop surface is the PowerShell launcher only. |
+| Dev preview server (`server.js`) | Loopback `127.0.0.1:3000` default (`RELAY_PREVIEW_HOST` override) | NOT RE-VERIFIED IN D0 | Development preview inspector only, not the production runtime. |

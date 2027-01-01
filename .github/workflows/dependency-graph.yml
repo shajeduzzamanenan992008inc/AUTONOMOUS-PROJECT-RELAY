@@ -1,41 +1,68 @@
-# Dependency Graph Configuration
+# Baseline CI (D0: replaced an invalid non-Actions YAML document)
+#
+# GitHub builds the dependency graph automatically from package.json and
+# pnpm-lock.yaml; no custom workflow syntax is needed for that feature.
+# This file now runs the repository's real install/verify pipeline instead.
+name: Baseline CI
 
-# Configuration for dependency graph visualization
-# This repository uses pnpm workspaces with internal @relay/* packages
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
 
-# Package managers that support dependency graph
-package-manager:
-  pnpm: true
-  npm: false
-  yarn: false
+# Least privilege: verification only, no write access to the repository.
+permissions:
+  contents: read
 
-# Internal package dependencies
-internal-packages:
-  - @relay/contracts
-  - @relay/local-runtime
-  - @relay/agent-adapters
-  - @relay/mcp-server
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
-# Dependency types
-dependency-types:
-  production:
-    - @relay/contracts
-    - @relay/local-runtime
-    - @relay/agent-adapters
-    - @relay/mcp-server
-  devDependencies:
-    - zod
-    - vitest
+jobs:
+  verify:
+    name: Verify (${{ matrix.os }}, Node ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        # Windows is the target platform; Ubuntu guards POSIX behavior and symlink tests.
+        os: [windows-latest, ubuntu-latest]
+        node: ["22.x"]
 
-# Workspace structure
-workspace:
-  root: .
-  packages:
-    - packages/*
-    - apps/*
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-# Exclude from graph
-exclude:
-  - node_modules
-  - .pnpm
-  - dist
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm run typecheck
+
+      - name: Build
+        run: pnpm run build
+
+      - name: Test
+        run: pnpm run test
+
+      - name: Lint (first-party scope)
+        run: pnpm run lint
+
+      - name: Format check (first-party scope)
+        run: pnpm run format:check
+
+      - name: Report Windows-only notes
+        if: runner.os == 'Windows'
+        run: echo "Symlink tests may be skipped on Windows when the runner lacks SeCreateSymbolicLinkPrivilege."

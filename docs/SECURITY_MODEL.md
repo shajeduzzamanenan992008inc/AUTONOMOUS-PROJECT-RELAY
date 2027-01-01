@@ -3,6 +3,14 @@
 > Status: DRAFT (v0.1.0) · Scope: Prompt 01
 > This is the security design baseline. It is a **design document**, not a certification.
 > Nothing here is claimed as "verified secure" until the hardening phase and external review run.
+>
+> **D0 implementation-status note:** several items below describe design intent, not the current
+> baseline. The Electron folder dialog (§3), keytar Credential Manager storage (§6), `DASHBOARD_BIND`
+> remote mode and TLS (§7), and Electron notifications are not implemented. Current baseline: project
+> authorization uses the loopback dashboard form; the only production secret in use is
+> `RELAY_TELEGRAM_BOT_TOKEN`, read from the environment only; `windows-sqlite-secret-store.ts` is
+> unwired, and its insecure XOR file fallback was removed in D0; DPAPI/Credential Manager is not
+> verified; non-loopback dashboard binding is always refused. See the D0 reports in `docs/`.
 
 ## 1. Security principles
 
@@ -93,7 +101,9 @@ The system must not let repository content or agent output hijack the planner or
 
 ## 6. Secret management
 
-- **Storage:** Windows Credential Manager via `keytar`. No secret in DB, config file, logs, or git.
+- **Storage:** Design intent is Windows Credential Manager via `keytar`, with no secret in DB, config
+  file, logs, or git. D0 baseline: secret storage is not wired; the only secret in use is
+  `RELAY_TELEGRAM_BOT_TOKEN`, read from the process environment. DPAPI has not been verified.
 - **Allowed secret types:** Telegram bot token, optional provider API tokens for adapters that need
   them (e.g. an OpenAI key for Codex when the user chooses to supply one), remote dashboard auth token.
 - **Access:** secrets are retrieved only by the component that needs them, on demand, via an

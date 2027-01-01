@@ -4,6 +4,15 @@
 > Records **why** each technology was chosen, with the alternatives considered and the trade-off.
 > No technology is selected "because it is popular" — each decision is justified against the product
 > requirements (Windows desktop + local agent orchestration + MCP, no mandatory cloud API).
+>
+> **Implementation status note (D0):** this file records original design decisions, not the current
+> implemented baseline. Decisions 1, 5, 6 and 12 (Electron, React/Vite, Electron notifications,
+> tsup + electron-builder) are design-only and are not implemented. Decision 11 (npm) is superseded:
+> the repository uses pnpm with `pnpm-lock.yaml` and `packageManager` in root `package.json`.
+> Decision 3: the runtime uses Node's built-in `node:sqlite`; `better-sqlite3` is only referenced by
+> the unwired secret-store helper. The current dashboard is vanilla HTML served by the loopback API,
+> and the desktop surface is `apps/desktop/RelayDesktop.ps1` (Edge app mode). These conflicts are
+> recorded, not silently resolved; see `docs/D0_BASELINE_STABILIZATION_REPORT.md`.
 
 ## Decision index
 
