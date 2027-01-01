@@ -62,6 +62,19 @@ describe("@relay/agent-adapters", () => {
       grantedBy: "vitest",
     });
     projectId = project.id;
+    const connection = runtime.routing.createConnection({
+      name: "Adapter Test MCP",
+      transport: "stdio",
+      authMode: "mcp_profile",
+      createdBy: "vitest",
+    });
+    runtime.routing.createBinding({
+      projectId,
+      chatConnectionId: String(connection.connection_id),
+      agentId: "agent_claude-code",
+      routingPolicy: "exclusive",
+      createdBy: "vitest",
+    });
   });
 
   afterEach(async () => {
@@ -91,7 +104,8 @@ describe("@relay/agent-adapters", () => {
     const fakeClaude = writeExecutableScript(
       binDir,
       "claude",
-      `if (process.argv.includes("--version")) { console.log("claude 1.2.3"); process.exit(0); }`,
+      `if (process.argv.includes("--version")) { console.log("claude 1.2.3"); process.exit(0); }
+       if (process.argv.includes("auth") && process.argv.includes("status")) { console.log(JSON.stringify({loggedIn:false})); process.exit(0); }`,
     );
 
     const unconfigured = new ClaudeCodeAdapter({ executablePath: fakeClaude, env: {} });
@@ -99,7 +113,21 @@ describe("@relay/agent-adapters", () => {
     expect(unconfiguredProbe.status).toBe("CONFIGURATION_REQUIRED");
     expect(unconfiguredProbe.installed).toBe(true);
     expect(unconfiguredProbe.version).toBe("claude 1.2.3");
-    expect(unconfiguredProbe.authStatus).toBe("missing_env_key");
+    expect(unconfiguredProbe.authStatus).toBe("cli_login_missing");
+
+    const loggedInClaude = writeExecutableScript(
+      binDir,
+      "loggedin-claude",
+      `if (process.argv.includes("--version")) { console.log("claude 1.2.3"); process.exit(0); }
+       if (process.argv.includes("auth") && process.argv.includes("status")) { console.log(JSON.stringify({loggedIn:true})); process.exit(0); }`,
+    );
+    const loggedInAdapter = new ClaudeCodeAdapter({
+      executablePath: loggedInClaude,
+      env: {},
+    });
+    const loggedInProbe = await loggedInAdapter.probe();
+    expect(loggedInProbe.status).toBe("AVAILABLE");
+    expect(loggedInProbe.authStatus).toBe("cli_login_verified");
 
     const configured = new ClaudeCodeAdapter({
       executablePath: fakeClaude,
@@ -117,6 +145,20 @@ describe("@relay/agent-adapters", () => {
     const brokenProbe = await brokenAdapter.probe();
     expect(brokenProbe.status).toBe("ERROR");
     expect(brokenProbe.installed).toBe(true);
+
+    const loggedInCodex = writeExecutableScript(
+      binDir,
+      "loggedin-codex",
+      `if (process.argv.includes("--version")) { console.log("codex-cli 1.0.0"); process.exit(0); }
+       if (process.argv.includes("login") && process.argv.includes("status")) { console.log("Logged in using ChatGPT"); process.exit(0); }`,
+    );
+    const codexAdapter = new CodexAdapter({
+      executablePath: loggedInCodex,
+      env: {},
+    });
+    const codexProbe = await codexAdapter.probe();
+    expect(codexProbe.status).toBe("AVAILABLE");
+    expect(codexProbe.authStatus).toBe("cli_login_verified");
   });
 
   it("executes all 3 CLI adapters via ProcessSupervisor and redacts leaked secrets", async () => {
@@ -356,7 +398,7 @@ describe("@relay/agent-adapters", () => {
       "claude-dup",
       `
       if (process.argv.includes("--version")) { console.log("claude 1.0"); process.exit(0); }
-      setTimeout(() => console.log("done"), 600);
+      setTimeout(() => console.log("done"), 2500);
       `,
     );
     const adapter = new ClaudeCodeAdapter({
@@ -385,7 +427,7 @@ describe("@relay/agent-adapters", () => {
       prompt: "Run 1",
       riskLevel: TaskRiskLevel.Read,
     });
-    await new Promise((r) => setTimeout(r, 300));
+    await new Promise((r) => setTimeout(r, 500));
     const second = await adapter.execute(runtime, {
       taskId: task.id,
       projectId,

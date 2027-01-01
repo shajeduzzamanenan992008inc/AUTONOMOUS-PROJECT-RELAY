@@ -12,12 +12,15 @@
 
 param(
   [int]$Port = 0,
-  [switch]$NoBrowser
+  [int]$McpPort = 3100,
+  [switch]$NoBrowser,
+  [switch]$NoMcp
 )
 
 $ErrorActionPreference = "Stop"
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 $cliPath = Join-Path $repoRoot "apps\dashboard\dist\cli.js"
+$mcpCliPath = Join-Path $repoRoot "apps\mcp-server\dist\cli.js"
 
 if ($Port -le 0) {
   if ($env:RELAY_API_PORT) { $Port = [int]$env:RELAY_API_PORT } else { $Port = 3200 }
@@ -35,6 +38,42 @@ function Test-RelayHealth {
     return $response.StatusCode -eq 200
   } catch {
     return $false
+  }
+}
+
+function Test-McpListener {
+  try {
+    $tcp = New-Object System.Net.Sockets.TcpClient
+    $async = $tcp.BeginConnect("127.0.0.1", $McpPort, $null, $null)
+    if (-not $async.AsyncWaitHandle.WaitOne(500)) { $tcp.Close(); return $false }
+    $tcp.EndConnect($async)
+    $tcp.Close()
+    return $true
+  } catch {
+    return $false
+  }
+}
+
+if (-not $NoMcp -and -not (Test-McpListener)) {
+  if (-not (Test-Path $mcpCliPath)) {
+    Write-Host "MCP server build not found at $mcpCliPath"
+    Write-Host "Run 'pnpm run build' in $repoRoot first."
+    exit 1
+  }
+  $env:RELAY_MCP_TRANSPORT = "http"
+  $env:RELAY_MCP_HOST = "127.0.0.1"
+  $env:RELAY_MCP_PORT = "$McpPort"
+  if (-not $env:RELAY_DB_PATH) {
+    $env:RELAY_DB_PATH = Join-Path $repoRoot ".relay\relay.db"
+  }
+  Start-Process -FilePath "node" -ArgumentList "`"$mcpCliPath`"" -WorkingDirectory $repoRoot -WindowStyle Minimized
+  for ($i = 0; $i -lt 30; $i++) {
+    Start-Sleep -Milliseconds 500
+    if (Test-McpListener) { break }
+  }
+  if (-not (Test-McpListener)) {
+    Write-Host "MCP loopback server did not start on http://127.0.0.1:$McpPort/mcp"
+    exit 1
   }
 }
 

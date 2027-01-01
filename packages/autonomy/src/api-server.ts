@@ -654,6 +654,17 @@ export async function startRelayApiServer(
         return;
       }
 
+      const promptRetryMatch = /^\/api\/prompts\/(prompt_[A-Za-z0-9-]+)\/retry$/.exec(pathname);
+      if (method === "POST" && promptRetryMatch) {
+        try {
+          const attempt = runtime.routing.retryPromptDelivery(promptRetryMatch[1]);
+          sendJson(res, 200, { attempt });
+        } catch (err) {
+          sendJson(res, 409, { error: err instanceof Error ? err.message : "Retry rejected" });
+        }
+        return;
+      }
+
       if (method === "GET" && pathname === "/api/reports") {
         const projectId = url.searchParams.get("projectId");
         const tasks = runtime.engine.listTasks({
@@ -746,6 +757,57 @@ export async function startRelayApiServer(
               },
             ]),
           ),
+        });
+        return;
+      }
+
+      if (method === "GET" && pathname === "/api/system/diagnostics") {
+        sendJson(res, 200, {
+          diagnostics: {
+            runtimeState: runtime.getLifecycleState(),
+            schemaVersion: runtime.database.getSchemaVersion(),
+            databasePath:
+              runtime.database.path === ":memory:"
+                ? ":memory:"
+                : path.basename(runtime.database.path),
+            platform: process.platform,
+            nodeVersion: process.version,
+            pid: process.pid,
+            recoveryReport: runtime.getLastRecoveryReport(),
+          },
+        });
+        return;
+      }
+
+      if (method === "POST" && pathname === "/api/system/backup") {
+        if (runtime.database.path === ":memory:") {
+          sendJson(res, 409, { error: "In-memory databases cannot be backed up to disk" });
+          return;
+        }
+        const backupRoot = path.resolve(process.cwd(), ".relay", "backups");
+        fs.mkdirSync(backupRoot, { recursive: true });
+        runtime.database.db.exec("PRAGMA wal_checkpoint(FULL);");
+        const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
+        const backupName = `relay-${timestamp}.db`;
+        const backupPath = path.resolve(backupRoot, backupName);
+        if (!backupPath.startsWith(`${backupRoot}${path.sep}`)) {
+          sendJson(res, 400, { error: "Invalid backup path" });
+          return;
+        }
+        fs.copyFileSync(runtime.database.path, backupPath);
+        fs.chmodSync(backupPath, 0o600);
+        runtime.auditLog.record({
+          actor: "user",
+          action: "system.backup",
+          target: "database",
+          outcome: "success",
+          detail: "SQLite database backup created",
+        });
+        sendJson(res, 201, {
+          backup: {
+            fileName: backupName,
+            bytes: fs.statSync(backupPath).size,
+          },
         });
         return;
       }

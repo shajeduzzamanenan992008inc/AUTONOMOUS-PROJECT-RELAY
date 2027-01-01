@@ -21,6 +21,18 @@ export class CodexAdapter extends BaseCliAgentAdapter {
     super(options);
   }
 
+  protected getAuthenticationProbeArgs(): readonly string[] {
+    return ["login", "status"];
+  }
+
+  protected parseAuthenticationProbe(stdout: string, stderr: string): boolean | undefined {
+    const combined = `${stdout}\n${stderr}`.trim();
+    if (!combined) {
+      return false;
+    }
+    return /logged in/i.test(combined);
+  }
+
   protected createPolicyTemplates(executablePath: string): readonly CommandTemplate[] {
     return [
       {

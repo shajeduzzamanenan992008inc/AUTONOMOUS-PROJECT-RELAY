@@ -208,6 +208,115 @@ export class TaskExecutionPipeline {
       };
     }
 
+    await this.ensureProbed(task.agentId);
+
+    const contextRow = this.runtime.database.db
+      .prepare(
+        `SELECT chat_connection_id, binding_id, agent_id, execution_id, prompt_id, prompt_version
+         FROM execution_routing_context
+         WHERE task_id = ?
+         ORDER BY created_at DESC
+         LIMIT 1`,
+      )
+      .get(taskId) as
+      | {
+          chat_connection_id: string;
+          binding_id: string;
+          agent_id: string;
+          execution_id: string;
+          prompt_id: string;
+          prompt_version: string;
+        }
+      | undefined;
+
+    let chatConnectionId = contextRow?.chat_connection_id;
+    const executionId = contextRow?.execution_id;
+    const promptId = contextRow?.prompt_id;
+    const promptVersion = contextRow?.prompt_version;
+
+    if (!chatConnectionId) {
+      const bindings = this.runtime.routing
+        .listBindings(task.projectId)
+        .filter(
+          (binding) =>
+            Number(binding.enabled) === 1 && String(binding.agent_id) === String(task.agentId),
+        );
+      if (bindings.length !== 1) {
+        const reason =
+          bindings.length === 0
+            ? "No active exclusive binding authorizes this agent and project"
+            : "Ambiguous bindings authorize this project and agent";
+        const failed = this.runtime.engine.failTask(
+          taskId,
+          {
+            kind: "policy_denied",
+            message: reason,
+            classifiedAt: new Date().toISOString(),
+          },
+          { applyRetryPolicy: false },
+        );
+        this.runtime.events.emit({
+          taskId,
+          type: "task.failed",
+          details: reason,
+          payload: { projectId: task.projectId, agentId: task.agentId },
+        });
+        return {
+          task: failed,
+          dispatched: false,
+          requiresApproval: false,
+          blockedByDependencies: false,
+          selectedAgentId: task.agentId,
+        };
+      }
+      chatConnectionId = String(bindings[0].chat_connection_id);
+    }
+
+    const routing = this.runtime.routing.verifyDispatch(
+      {
+        projectId: task.projectId,
+        chatConnectionId,
+        agentId: String(task.agentId),
+        taskId,
+        executionId,
+        promptId,
+        promptVersion,
+        workingDir: task.workingDir,
+        manualConfirmed: Boolean(task.approvedAt),
+      },
+      {
+        isEnabled: (agentId) => this.registry.isEnabled(agentId as AgentId),
+        isAvailable: (agentId) => {
+          const probe = this.registry.getProbe(agentId as AgentId);
+          return probe?.status === "AVAILABLE";
+        },
+      },
+    );
+    if (!routing.allowed) {
+      const failed = this.runtime.engine.failTask(
+        taskId,
+        {
+          kind: "policy_denied",
+          message: `Pre-dispatch routing denied: ${routing.code}`,
+          classifiedAt: new Date().toISOString(),
+        },
+        { applyRetryPolicy: false },
+      );
+      this.runtime.events.emit({
+        taskId,
+        type: "task.failed",
+        details: routing.reason,
+        payload: { projectId: task.projectId, agentId: task.agentId, code: routing.code },
+      });
+      return {
+        task: failed,
+        dispatched: false,
+        requiresApproval: false,
+        blockedByDependencies: false,
+        selectedAgentId: task.agentId,
+      };
+    }
+
     const desiredAgentId = options.preferredAgentId ?? task.agentId ?? null;
     await this.ensureProbed(desiredAgentId);
 

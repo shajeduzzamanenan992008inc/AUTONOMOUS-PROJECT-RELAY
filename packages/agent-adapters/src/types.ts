@@ -51,7 +51,12 @@ export interface AgentProbeResult {
   installed: boolean;
   executablePath: string | null;
   version?: string;
-  authStatus: "env_key_present_unverified" | "missing_env_key" | "unknown";
+  authStatus:
+    | "env_key_present_unverified"
+    | "cli_login_verified"
+    | "cli_login_missing"
+    | "missing_env_key"
+    | "unknown";
   requiredEnvKeys: readonly string[];
   reason?: string;
   capabilities: AgentCapability;

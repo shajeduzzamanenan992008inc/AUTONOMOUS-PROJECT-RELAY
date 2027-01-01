@@ -1,5 +1,8 @@
 import { TaskRiskLevel, type AgentCapability, type AgentId } from "@relay/contracts";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import {
+  resolveDirectExecutableLaunch,
   sanitizeUntrustedOutput,
   SupervisorError,
   type CommandTemplate,
@@ -68,6 +71,43 @@ export abstract class BaseCliAgentAdapter implements CodingAgentAdapter {
     return ["--version"];
   }
 
+  protected getAuthenticationProbeArgs(): readonly string[] | null {
+    return null;
+  }
+
+  protected parseAuthenticationProbe(stdout: string, stderr: string): boolean | undefined {
+    void stdout;
+    void stderr;
+    return undefined;
+  }
+
+  private async probeCliAuthentication(executablePath: string): Promise<boolean | undefined> {
+    const args = this.getAuthenticationProbeArgs();
+    if (!args) {
+      return undefined;
+    }
+
+    const execFileAsync = promisify(execFile);
+    try {
+      const launch = resolveDirectExecutableLaunch(executablePath, [...args]);
+      const result = await execFileAsync(launch.command, launch.args, {
+        shell: false,
+        windowsHide: true,
+        timeout: this.probeTimeoutMs,
+        maxBuffer: 16_384,
+        env: {
+          PATH: process.env.PATH ?? "",
+          HOME: process.env.HOME ?? "",
+          USERPROFILE: process.env.USERPROFILE ?? "",
+          SystemRoot: process.env.SystemRoot ?? "",
+        },
+      });
+      return this.parseAuthenticationProbe(result.stdout ?? "", result.stderr ?? "");
+    } catch {
+      return false;
+    }
+  }
+
   protected abstract createPolicyTemplates(executablePath: string): readonly CommandTemplate[];
 
   public abstract buildExecutionCommand(request: AgentAdapterExecutionRequest): {
@@ -127,19 +167,33 @@ export abstract class BaseCliAgentAdapter implements CodingAgentAdapter {
     }
 
     const hasEnvKey = this.hasAnyRequiredEnvKey(env);
+    const cliLoginVerified = hasEnvKey ? undefined : await this.probeCliAuthentication(resolved);
+    const authenticated = hasEnvKey || cliLoginVerified === true;
+    const authStatus = hasEnvKey
+      ? ("env_key_present_unverified" as const)
+      : cliLoginVerified === true
+        ? ("cli_login_verified" as const)
+        : cliLoginVerified === false
+          ? ("cli_login_missing" as const)
+          : ("missing_env_key" as const);
+    const reason = hasEnvKey
+      ? `CLI found and version probed; API key env var (${this.requiredEnvKeys.join(" or ")}) is present (remote validity not verified)`
+      : cliLoginVerified === true
+        ? "CLI found, version probed, and an existing CLI login session was verified"
+        : cliLoginVerified === false
+          ? "CLI found and version probed, but no existing CLI login session was detected"
+          : `CLI found and version probed, but none of [${this.requiredEnvKeys.join(", ")}] is set in environment`;
     const result: AgentProbeResult = {
       agentId: this.id,
       slug: this.slug,
       displayName: this.displayName,
-      status: hasEnvKey ? "AVAILABLE" : "CONFIGURATION_REQUIRED",
+      status: authenticated ? "AVAILABLE" : "CONFIGURATION_REQUIRED",
       installed: true,
       executablePath: resolved,
       ...(versionCheck.version ? { version: versionCheck.version } : {}),
-      authStatus: hasEnvKey ? "env_key_present_unverified" : "missing_env_key",
+      authStatus,
       requiredEnvKeys: this.requiredEnvKeys,
-      reason: hasEnvKey
-        ? `CLI found and version probed; API key env var (${this.requiredEnvKeys.join(" or ")}) is present (remote validity not verified)`
-        : `CLI found and version probed, but none of [${this.requiredEnvKeys.join(", ")}] is set in environment`,
+      reason,
       capabilities: {
         ...this.capabilities,
         ...(versionCheck.version ? { version: versionCheck.version } : {}),

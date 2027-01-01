@@ -88,13 +88,51 @@ AUTONOMOUS-PROJECT-RELAY/
 | [docs/PHASE2_TEST_RESULTS.md](docs/PHASE2_TEST_RESULTS.md) | Phase 2 test matrix and stdio smoke test results. |
 | [docs/PHASE2_REPORT.md](docs/PHASE2_REPORT.md) | Phase 2 completion report and status labels. |
 | [docs/PROJECT_PLAN_IMPLEMENTATION_REPORT.md](docs/PROJECT_PLAN_IMPLEMENTATION_REPORT.md) | Status of the `Plan/Project Plan.md` implementation: done, verified, and still open. |
+| [docs/MASTER_ARCHITECTURE_AND_REQUIREMENTS.md](docs/MASTER_ARCHITECTURE_AND_REQUIREMENTS.md) | Governing architecture, responsibility boundaries and external integration limits. |
+| [docs/MASTER_REQUIREMENT_TRACEABILITY.md](docs/MASTER_REQUIREMENT_TRACEABILITY.md) | Evidence-backed requirement and verification mapping. |
+| [docs/MASTER_PROJECT_COMPLETION_TRACKER.md](docs/MASTER_PROJECT_COMPLETION_TRACKER.md) | Current implementation milestone status. |
+| [docs/MASTER_TEST_EVIDENCE.md](docs/MASTER_TEST_EVIDENCE.md) | Actual commands and test outcomes. |
+| [docs/MASTER_SECURITY_VERIFICATION.md](docs/MASTER_SECURITY_VERIFICATION.md) | Verified security controls and remaining host/external checks. |
 | [docs/D0_BASELINE_STABILIZATION_REPORT.md](docs/D0_BASELINE_STABILIZATION_REPORT.md) | D0 baseline stabilization: root causes, fixes, test results, remaining limits. |
 | [docs/D0_WINDOWS_COMPATIBILITY_REPORT.md](docs/D0_WINDOWS_COMPATIBILITY_REPORT.md) | Windows process compatibility fix and verification evidence. |
 | [docs/D0_CI_AND_QUALITY_REPORT.md](docs/D0_CI_AND_QUALITY_REPORT.md) | CI workflow conversion, lint/format scope and toolchain documentation audit. |
+| [docs/FINAL_PRODUCTION_READINESS_AUDIT.md](docs/FINAL_PRODUCTION_READINESS_AUDIT.md) | Evidence-backed final readiness and blocker audit. |
+| [docs/CHATGPT_MCP_INTEGRATION_REPORT.md](docs/CHATGPT_MCP_INTEGRATION_REPORT.md) | Local MCP verification and live ChatGPT integration status. |
+| [docs/TELEGRAM_INTEGRATION_VERIFICATION.md](docs/TELEGRAM_INTEGRATION_VERIFICATION.md) | Independent notification-channel and Telegram credential status. |
+| [docs/THIRD_PARTY_AGENT_INTEGRATION_REPORT.md](docs/THIRD_PARTY_AGENT_INTEGRATION_REPORT.md) | Claude, Codex and Gemini executable and live-integration status. |
+| [docs/FINAL_AGENT_ROUTING_SECURITY_REPORT.md](docs/FINAL_AGENT_ROUTING_SECURITY_REPORT.md) | Project binding and fail-closed routing security evidence. |
+| [docs/FINAL_DASHBOARD_VERIFICATION_REPORT.md](docs/FINAL_DASHBOARD_VERIFICATION_REPORT.md) | Twelve-section dashboard API and UI verification status. |
+| [docs/BACKUP_RESTORE_DISASTER_RECOVERY_REPORT.md](docs/BACKUP_RESTORE_DISASTER_RECOVERY_REPORT.md) | Backup, restore and crash recovery evidence. |
+| [docs/WINDOWS_DESKTOP_LIFECYCLE_REPORT.md](docs/WINDOWS_DESKTOP_LIFECYCLE_REPORT.md) | Windows desktop launcher and process lifecycle status. |
+| [docs/WINDOWS_INSTALLER_RELEASE_REPORT.md](docs/WINDOWS_INSTALLER_RELEASE_REPORT.md) | Installer and code-signing status. |
+| [docs/FINAL_PRODUCTION_READINESS_REPORT.md](docs/FINAL_PRODUCTION_READINESS_REPORT.md) | Consolidated production readiness verdict. |
+| [docs/RELEASE_READINESS_CHECKLIST.md](docs/RELEASE_READINESS_CHECKLIST.md) | Release gate checklist. |
+| [docs/SQLITE_NATIVE_BINDING_AND_BACKUP_INTEGRITY_REPORT.md](docs/SQLITE_NATIVE_BINDING_AND_BACKUP_INTEGRITY_REPORT.md) | Node22 native binding repair and verified backup/restore evidence. |
+| [docs/FINAL_CHATGPT_LIVE_INTEGRATION_REPORT.md](docs/FINAL_CHATGPT_LIVE_INTEGRATION_REPORT.md) | Local MCP evidence and live ChatGPT blocker status. |
+| [docs/FINAL_TELEGRAM_LIVE_VERIFICATION_REPORT.md](docs/FINAL_TELEGRAM_LIVE_VERIFICATION_REPORT.md) | Telegram live and notification-channel evidence. |
+| [docs/FINAL_LIVE_AGENT_EXECUTION_REPORT.md](docs/FINAL_LIVE_AGENT_EXECUTION_REPORT.md) | Claude, Codex and Gemini live execution evidence. |
+| [docs/FINAL_WINDOWS_RELEASE_VERIFICATION_REPORT.md](docs/FINAL_WINDOWS_RELEASE_VERIFICATION_REPORT.md) | Installer and signing verification status. |
+| [docs/FINAL_SECURITY_AND_RECOVERY_VERIFICATION.md](docs/FINAL_SECURITY_AND_RECOVERY_VERIFICATION.md) | Final security and recovery audit. |
+| [docs/FINAL_100_PERCENT_VERIFICATION_REPORT.md](docs/FINAL_100_PERCENT_VERIFICATION_REPORT.md) | Conservative final 18-area score. |
+| [docs/FINAL_USER_ACTION_CHECKLIST.md](docs/FINAL_USER_ACTION_CHECKLIST.md) | Exact external actions required. |
+| [docs/ULTIMATE_MISSION_BASELINE.md](docs/ULTIMATE_MISSION_BASELINE.md) | Ultimate mission baseline and protected worktree state. |
+| [docs/ULTIMATE_REQUIREMENT_TRACEABILITY.md](docs/ULTIMATE_REQUIREMENT_TRACEABILITY.md) | Ultimate 18-area requirement evidence map. |
+| [docs/FINAL_DATABASE_RELIABILITY_REPORT.md](docs/FINAL_DATABASE_RELIABILITY_REPORT.md) | Database integrity and restore evidence. |
+| [docs/ULTIMATE_AGENT_INTEGRATION_REPORT.md](docs/ULTIMATE_AGENT_INTEGRATION_REPORT.md) | Claude, Codex, Gemini and custom adapter evidence. |
+| [docs/ULTIMATE_CHATGPT_INTEGRATION_REPORT.md](docs/ULTIMATE_CHATGPT_INTEGRATION_REPORT.md) | Local MCP and blocked cloud ChatGPT status. |
+| [docs/ULTIMATE_NOTIFICATION_VERIFICATION.md](docs/ULTIMATE_NOTIFICATION_VERIFICATION.md) | Notification channel verification. |
+| [docs/ULTIMATE_DASHBOARD_ACCEPTANCE_REPORT.md](docs/ULTIMATE_DASHBOARD_ACCEPTANCE_REPORT.md) | Twelve-section dashboard acceptance. |
+| [docs/ULTIMATE_WINDOWS_RELEASE_REPORT.md](docs/ULTIMATE_WINDOWS_RELEASE_REPORT.md) | Windows installer and signing status. |
+| [docs/ULTIMATE_SECURITY_AUDIT.md](docs/ULTIMATE_SECURITY_AUDIT.md) | Ultimate security verification. |
+| [docs/ULTIMATE_RECOVERY_VERIFICATION_REPORT.md](docs/ULTIMATE_RECOVERY_VERIFICATION_REPORT.md) | Crash and recovery evidence. |
+| [docs/ULTIMATE_PERFORMANCE_REPORT.md](docs/ULTIMATE_PERFORMANCE_REPORT.md) | Smoke latency measurements. |
+| [docs/ULTIMATE_FINAL_E2E_REPORT.md](docs/ULTIMATE_FINAL_E2E_REPORT.md) | End-to-end acceptance matrix. |
+| [docs/ULTIMATE_100_PERCENT_COMPLETION_REPORT.md](docs/ULTIMATE_100_PERCENT_COMPLETION_REPORT.md) | Conservative ultimate completion verdict. |
+| [docs/ULTIMATE_USER_ACTION_CHECKLIST.md](docs/ULTIMATE_USER_ACTION_CHECKLIST.md) | Exact remaining user actions. |
 
 ## Not Yet True (Do Not Assume)
 
-- Real Claude Code (`claude`), OpenAI Codex (`codex`), and Gemini (`gemini`) CLI invocations are **not verified** on this host because those CLIs are not installed here (fixture-tested only).
+- Claude Code and Codex executables are discovered on this host, but live authenticated prompt execution remains not verified. Gemini is not installed; fixture adapters are not live evidence.
 - Cloud ChatGPT cannot connect directly to a `localhost` / `stdio` MCP server without a supported bridge/connector configured separately.
 - No Electron Desktop App or Windows installer exists yet. The dashboard is a loopback-only local web UI (not React), and the desktop surface is a launcher script.
 - Windows toast/sound transports, Telegram live delivery, real coding-agent CLIs, and a real ChatGPT MCP session are not verified on this host.

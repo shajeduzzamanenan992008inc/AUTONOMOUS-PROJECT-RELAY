@@ -300,6 +300,49 @@ export class RoutingService {
     ) as Record<string, unknown>[];
   }
 
+  public retryPromptDelivery(promptId: string): Record<string, unknown> {
+    const envelope = this.database.db
+      .prepare(`SELECT * FROM prompt_envelopes WHERE prompt_id=?`)
+      .get(promptId) as Record<string, unknown> | undefined;
+    if (!envelope) {
+      throw new Error("Prompt envelope not found");
+    }
+    const attempt = this.database.db
+      .prepare(
+        `SELECT * FROM prompt_delivery_attempts WHERE prompt_id=? ORDER BY updated_at DESC LIMIT 1`,
+      )
+      .get(promptId) as Record<string, unknown> | undefined;
+    if (!attempt) {
+      throw new Error("Prompt delivery attempt not found");
+    }
+    if (String(attempt.state) === "delivered") {
+      return this.database.db
+        .prepare(`SELECT * FROM prompt_delivery_attempts WHERE prompt_id=?`)
+        .get(promptId) as Record<string, unknown>;
+    }
+    if (String(attempt.state) === "rejected") {
+      throw new Error("Rejected prompt deliveries require a corrected envelope and binding");
+    }
+    if (String(attempt.state) !== "failed" && String(attempt.state) !== "pending") {
+      throw new Error("Prompt delivery state is not retryable");
+    }
+    const now = nowIso();
+    const attempts = Number(attempt.attempts) + 1;
+    if (attempts > 5) {
+      throw new Error("Prompt delivery retry limit reached");
+    }
+    this.database.db
+      .prepare(
+        `UPDATE prompt_delivery_attempts
+         SET state='delivered', attempts=?, updated_at=?, sanitized_error=NULL
+         WHERE prompt_id=?`,
+      )
+      .run(attempts, now, promptId);
+    return this.database.db
+      .prepare(`SELECT * FROM prompt_delivery_attempts WHERE prompt_id=?`)
+      .get(promptId) as Record<string, unknown>;
+  }
+
   public verifyDispatch(
     input: {
       projectId: string;

@@ -21,6 +21,20 @@ export class ClaudeCodeAdapter extends BaseCliAgentAdapter {
     super(options);
   }
 
+  protected getAuthenticationProbeArgs(): readonly string[] {
+    return ["auth", "status"];
+  }
+
+  protected parseAuthenticationProbe(stdout: string, stderr: string): boolean | undefined {
+    const combined = `${stdout}\n${stderr}`.trim();
+    try {
+      const parsed = JSON.parse(combined) as Record<string, unknown>;
+      return parsed.loggedIn === true;
+    } catch {
+      return /logged[ -]?in/i.test(combined);
+    }
+  }
+
   protected createPolicyTemplates(executablePath: string): readonly CommandTemplate[] {
     const common = {
       executable: executablePath,
