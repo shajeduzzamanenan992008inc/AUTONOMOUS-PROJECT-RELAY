@@ -1342,7 +1342,10 @@ describe("Local Runtime Core (Phase 1)", () => {
       expect(outcome.session.executableSha256).toMatch(/^[a-f0-9]{64}$/);
       const parsed = JSON.parse(outcome.stdout.trim()) as { argv: string[]; cwd: string };
       expect(parsed.argv).toEqual(["-p", prompt, "json"]);
-      expect(fs.realpathSync(parsed.cwd)).toBe(fs.realpathSync(projectDir));
+      const parsedStat = fs.statSync(parsed.cwd);
+      const projectStat = fs.statSync(projectDir);
+      expect(parsedStat.dev).toBe(projectStat.dev);
+      expect(parsedStat.ino).toBe(projectStat.ino);
     });
   });
 });

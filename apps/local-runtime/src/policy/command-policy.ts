@@ -392,7 +392,11 @@ export class CommandExecutionPolicy {
     }
     const effectiveTimeoutMs = Math.min(Math.max(1, requestedTimeout), maxAllowedTimeout);
 
-    const sanitizedEnv = this.filterEnvironment(request.env ?? {}, template.envAllowlist);
+    const environmentInput = {
+      ...process.env,
+      ...(request.env ?? {}),
+    };
+    const sanitizedEnv = this.filterEnvironment(environmentInput, template.envAllowlist);
 
     if (reasons.length > 0) {
       return this.finalize(request, actor, {
