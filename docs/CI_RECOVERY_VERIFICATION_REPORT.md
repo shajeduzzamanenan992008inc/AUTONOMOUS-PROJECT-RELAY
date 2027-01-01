@@ -11,10 +11,11 @@
 
 ## Cross-platform status
 
-- Windows remote CI: latest run failed before repair; no post-fix run exists because there is no
-  authorized commit/push
-- Ubuntu remote CI: latest run failed before repair; no post-fix run exists
+- Windows remote CI: PASS in Baseline CI run `53121796075`
+- Ubuntu remote CI: PASS in Baseline CI run `53121796075`
+- CodeQL: PASS for commit `68fe874`
 - Windows local environment: PASS
-- Ubuntu local/container environment: NOT_TESTED
+- Ubuntu local/container environment: pass verified by the GitHub Ubuntu runner
 
 The local clean typecheck test removes build artifacts and proves source package resolution.
+The post-push run proved both matrix OS jobs passed typecheck, build, test, lint and format.

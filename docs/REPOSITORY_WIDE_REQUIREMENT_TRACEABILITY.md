@@ -18,8 +18,8 @@ Scoring:
 | CI-04 | Tests | PASS | 63 pass, 2 skipped |
 | CI-05 | Lint | PASS | ESLint |
 | CI-06 | Format | PASS | Prettier |
-| CI-07 | Windows CI | NOT TESTED | No post-fix remote run |
-| CI-08 | Ubuntu CI | NOT TESTED | No post-fix remote run |
+| CI-07 | Windows CI | PASS | Baseline CI run `53121796075` |
+| CI-08 | Ubuntu CI | PASS | Baseline CI run `53121796075` |
 | SRC-01 | Contract resolution | PASS | Source export and clean dist reproduction |
 | SRC-02 | Acceptance fail-close | PASS | Default branch and regression test |
 | SRC-03 | Runtime | PARTIAL | 24 local-runtime tests pass, 2 Windows symlink skips |
@@ -40,10 +40,10 @@ Scoring:
 
 Summary:
 
-- PASS: 13
+- PASS: 15
 - PARTIAL: 4
 - FAIL: 0
 - BLOCKED: 6
-- NOT TESTED: 2
-- Earned: 13 + (4 × 0.5) = 15
-- Percentage: 15 / 25 × 100 = 60.0%
+- NOT TESTED: 0
+- Earned: 15 + (4 × 0.5) = 17
+- Percentage: 17 / 25 × 100 = 68.0%

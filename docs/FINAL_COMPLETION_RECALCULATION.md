@@ -2,14 +2,14 @@
 
 ## Strict result
 
-- PASS: 13
+- PASS: 15
 - PARTIAL: 4
 - FAIL: 0
 - BLOCKED: 6
-- NOT TESTED: 2
+- NOT TESTED: 0
 - Total: 25
-- Earned points: 13 + (4 × 0.5) = 15
-- Percentage: 60.0%
+- Earned points: 15 + (4 × 0.5) = 17
+- Percentage: 68.0%
 
 The report tabulates 25 applicable areas; documentation and mock fixtures do not earn implementation
 points. This stricter score replaces the previous 18-area 77.8% estimate.
@@ -18,5 +18,4 @@ points. This stricter score replaces the previous 18-area 77.8% estimate.
 
 `PARTIALLY VERIFIED`
 
-Remote Windows and Ubuntu CI remain unverified until the repaired working tree is committed/pushed
-and a new workflow run is observed.
+Remote Windows and Ubuntu CI are verified as PASS in Baseline CI run `53121796075`.
